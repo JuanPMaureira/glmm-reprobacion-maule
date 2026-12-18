@@ -1,0 +1,734 @@
+---
+title: "Modelo Lineal Generalizado Mixto<br>con respuesta binaria"
+pagetitle: "Modelo Lineal Generalizado Mixto con respuesta binaria"
+subtitle: "Aplicación a la reprobación escolar en la enseñanza media de la Región del Maule, 2025"
+author: "Juan Pablo Maureira Sanhueza · Martín Soto Cabezas"
+date: "Magíster en Data Science · Universidad Católica del Maule<br>Modelos Lineales · Profesora: Carolina Marchant · 16 de diciembre de 2026"
+lang: es
+output:
+  ioslides_presentation:
+    widescreen: true
+    css: estilo.css
+---
+
+```{r raiz, include=FALSE}
+knitr::opts_knit$set(root.dir = normalizePath(".."))   # raíz del proyecto (el .Rmd está en presentacion/)
+```
+
+```{r setup, include=FALSE}
+# Todas las cifras se calculan desde los datos y los resultados del análisis (scripts 01 a 05 y 08).
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE, fig.align = "center", dpi = 110)
+suppressMessages({library(lme4); library(ggplot2)})
+dec <- function(x, d = 2) sub("^-", "−", format(round(x, d), nsmall = d, decimal.mark = ",", big.mark = ".", trim = TRUE))
+ent <- function(x) format(x, big.mark = ".", decimal.mark = ",", scientific = FALSE, trim = TRUE)
+pct <- function(x, d = 1) paste0(dec(100 * x, d), " %")
+pv  <- function(p) ifelse(p < 0.001, "< 0,001", dec(p, 3))
+tabla <- function(df, align) knitr::kable(df, format = "pipe", align = align, row.names = FALSE)
+negrita <- function(df, fila) { df[fila, ] <- lapply(df[fila, ], function(x) paste0("**", x, "**")); df }
+tema <- theme_minimal(base_size = 15)
+azul <- "#2b6cb0"
+
+datos <- readRDS("datos/analisis_maule_2025.rds")
+# Modelo final (M2 sin ruralidad) y sus resultados: R/08_modelo_final.R
+fm  <- readRDS("resultados/final_modelo.rds")
+cf  <- read.csv("resultados/final_comparacion.csv"); d1 <- read.csv("resultados/final_drop1.csv")
+enl <- read.csv("resultados/final_enlaces.csv");     mf <- read.csv("resultados/final_metodos.csv")
+cof <- read.csv("resultados/final_odds_ratios.csv"); hf <- read.csv("resultados/final_heterogeneidad.csv")
+sup <- read.csv("resultados/final_supuestos.csv");   o5 <- read.csv("resultados/final_asistencia_or.csv")
+met <- read.csv("resultados/metodos_estimacion.csv"); sim <- read.csv("resultados/simulacion.csv")
+sp  <- function(prueba, col = "p") sup[[col]][sup$prueba == prueba]
+N <- nrow(datos); E <- sum(datos$reprueba); J <- nlevels(datos$rbd); K <- nlevels(droplevels(datos$comuna))
+fin <- subset(cof, modelo == "gf")
+orv <- function(t) dec(fin$OR[fin$termino == t])
+ic  <- function(t) with(fin[fin$termino == t, ], paste0(dec(inf), "–", dec(sup)))
+ll <- setNames(cf$logLik, cf$modelo)
+H <- setNames(hf$varianza, hf$modelo); ICC <- setNames(hf$ICC, hf$modelo); MOR <- setNames(hf$MOR, hf$modelo)
+lr <- function(a, b) 2 * (ll[[b]] - ll[[a]])
+nom <- c("(Intercept)" = "Intercepto", sexoHombre = "Hombre (vs mujer)", grado2M = "2° medio (vs 1°)", grado3M = "3° medio (vs 1°)",
+         grado4M = "4° medio (vs 1°)", sobreedadSi = "Sobreedad", modalidadTP_artistica = "TP o artística (vs HC)",
+         dependenciaPart_subvencionado = "Part. subvencionado (vs municipal)", dependenciaPart_pagado = "Part. pagado (vs municipal)",
+         dependenciaAdm_delegada = "Adm. delegada (vs municipal)", dependenciaSLEP = "Servicio Local de Educación Pública (vs municipal)", ruralidadRural = "Rural (vs urbano)")
+n_e <- tapply(datos$reprueba, datos$rbd, length); r_e <- tapply(datos$reprueba, datos$rbd, mean)
+p_ref <- plogis(log(fin$OR[fin$termino == "(Intercept)"])); p_hom <- plogis(log(fin$OR[fin$termino == "(Intercept)"]) + log(fin$OR[fin$termino == "sexoHombre"]))
+```
+
+## ¿Qué queremos responder? {.intro}
+
+<div class="subtitulo">Reprobación en la enseñanza media de la Región del Maule, 2025</div>
+
+<div class="simple" style="margin-bottom:14px"><b>Pregunta de partida:</b> si tomamos dos estudiantes con las mismas características, pero en colegios distintos, ¿tienen el mismo riesgo de reprobar?</div>
+
+- `r ent(N)` estudiantes en `r J` establecimientos; `r ent(E)` reprobaron (`r pct(E/N)`)
+- ¿Cuánto difiere la reprobación entre establecimientos?
+- ¿Qué características del estudiante y del establecimiento se asocian con reprobar?
+- Datos reales: Mineduc, *Rendimiento por estudiante 2025* (datos abiertos)
+
+<div class="destacado">Respuesta binaria (reprueba / aprueba) + estudiantes agrupados en establecimientos ⇒ GLMM</div>
+
+<div class="notes">Duración total: 29,25 min, con 45 s de margen (Soto 2 min de introducción, Maureira 10 min de teoría, Soto 14,25 min de aplicación, ambos 3 min de cierre). Expone: Soto. Tiempo: 1 min. Para abrir: "¿Dos estudiantes con las mismas características tienen el mismo riesgo de reprobar si están en colegios distintos?". El resto de la presentación responde esa pregunta.</div>
+
+## El problema: datos jerárquicos {.intro}
+
+:::: {.columnas}
+::: {.ancha}
+<div class="leyenda">Figura 1. Tasa de reprobación por establecimiento (establecimientos con 30 o más estudiantes)</div>
+
+```{r hist-tasa, fig.width=6.6, fig.height=3.6, out.width="100%"}
+dd <- data.frame(tasa = 100 * r_e[n_e >= 30])
+t_reg <- 100 * E / N
+ggplot(dd, aes(tasa)) + geom_histogram(bins = 25, fill = azul, colour = "white") +
+  geom_vline(xintercept = t_reg, colour = "#d1495b", linetype = "dashed", linewidth = 0.9) +
+  annotate("label", x = t_reg + 0.6, y = Inf, vjust = 1.3, hjust = 0, size = 3.6, colour = "#d1495b",
+           label.size = 0, fill = "white", label = paste0("Tasa regional: ", dec(t_reg, 1), " %")) +
+  labs(x = "Tasa de reprobación por establecimiento (%)", y = "Establecimientos") + tema
+```
+:::
+::: {.angosta}
+- Va de 0 % a `r dec(100 * max(r_e[n_e >= 30]), 1)` % (establecimientos con 30 o más estudiantes)
+- Estudiantes del mismo establecimiento **no son independientes**: una regresión logística común subestima los errores estándar de las variables de establecimiento
+:::
+::::
+
+<div class="notes">Expone: Soto. Tiempo: 1 min. Al terminar, pasa a Maureira (teoría, 10 diapositivas, 10 min).</div>
+
+## De los modelos lineales al GLMM {.teoria}
+
+<div class="leyenda">Tabla 1. Extensiones del modelo lineal</div>
+
+| Modelo | Respuesta | Efectos aleatorios |
+|:--|:--|:--:|
+| LM | Normal | No |
+| GLM (regresión logística) | Familia exponencial (Bernoulli) | No |
+| LMM | Normal | Sí |
+| **GLMM** | **Familia exponencial (Bernoulli)** | **Sí** |
+
+<div class="destacado">El GLMM = GLM + efectos aleatorios: modela la dependencia dentro de cada grupo y mide la variación entre grupos.</div>
+
+<div class="notes">Expone: Maureira. Tiempo: 1 min.</div>
+
+## El modelo: representación matemática {.teoria}
+
+Individuo *j* del grupo *i* (estudiante *j*, establecimiento *i*):
+
+:::: {.tarjetas .modelo}
+::: {.tarjeta}
+<div class="paso">1 · Componente aleatorio</div>
+
+$$Y_{ij}\mid \mathbf b_i \sim \text{Bernoulli}(\pi_{ij})$$
+
+<div class="ic">reprueba (1) o no (0); Var = π(1 − π)</div>
+:::
+::: {.tarjeta}
+<div class="paso">2 · Componente sistemático y enlace</div>
+
+$$\operatorname{logit}(\pi_{ij})=\underbrace{\mathbf x_{ij}^\top\boldsymbol\beta}_{\text{efectos fijos}}+\underbrace{\mathbf z_{ij}^\top\mathbf b_i}_{\text{efectos aleatorios}}$$
+
+<div class="ic">enlace logit; también probit y cloglog</div>
+:::
+::: {.tarjeta}
+<div class="paso">3 · Efectos aleatorios</div>
+
+$$\mathbf b_i\sim N_q(\mathbf 0,\mathbf D)$$
+
+<div class="ic">propios de cada establecimiento</div>
+:::
+::::
+
+::: {.caso}
+**Nuestro caso, intercepto aleatorio:** $\operatorname{logit}(\pi_{ij})=\mathbf x_{ij}^\top\boldsymbol\beta+b_i,\quad b_i\sim N(0,\sigma_b^2)$
+:::
+<div class="simple"><b>En simple:</b> cada colegio tiene su propio "punto de partida" en el riesgo de reprobar; el efecto de sexo, grado y las demás variables es el mismo en todos los colegios.</div>
+
+<div class="notes">Expone: Maureira. Tiempo: 1,5 min.</div>
+
+## Cada establecimiento tiene su propia curva {.teoria}
+
+<div class="leyenda leyenda-centro">Figura 2. Probabilidad de reprobar según grado, por establecimiento (modelo final)</div>
+
+```{r curvas, fig.width=9, fig.height=3.7, out.width="84%"}
+b <- ranef(fm$gf)$rbd[, 1]; fx <- fixef(fm$gf)
+base <- fx["(Intercept)"] + c(0, fx[c("grado2M", "grado3M", "grado4M")])
+dc <- expand.grid(grado = 1:4, i = seq_along(b)); dc$p <- plogis(base[dc$grado] + b[dc$i])
+dm <- data.frame(grado = 1:4, p = plogis(base))
+ggplot(dc, aes(grado, p, group = i)) + geom_line(alpha = 0.25, colour = "grey40") +
+  geom_line(data = dm, aes(group = NULL), colour = "#c53030", linewidth = 1.4) +
+  scale_y_continuous(labels = function(x) paste0(100 * x, " %")) + scale_x_continuous(breaks = 1:4, labels = paste0(1:4, "° medio")) +
+  labs(x = NULL, y = "Probabilidad de reprobar") + tema
+```
+
+<div class="pie">Mujer, sin sobreedad, modalidad HC, municipal. **Rojo:** establecimiento típico ($b_i=0$). **Gris:** los `r J` establecimientos, $b_i$ predicho.</div>
+
+<div class="notes">Expone: Maureira. Tiempo: 1 min. Para decir: cada línea gris es un colegio y la roja es el colegio típico. Las líneas no coinciden: eso es lo que el modelo captura con el efecto aleatorio.</div>
+
+## Hipótesis estadísticas {.teoria}
+
+:::: {.tarjetas .hipotesis}
+::: {.tarjeta}
+<div class="paso">1 · Efectos fijos</div>
+<div class="pregunta">¿Una variable se asocia con reprobar?</div>
+
+$$H_0:\beta_k=0\quad\text{vs}\quad H_1:\beta_k\neq 0$$
+
+<div class="detalle">
+
+- **Wald:** $z=\hat\beta_k/\widehat{\mathrm{ee}}(\hat\beta_k)\approx N(0,1)$
+- **Razón de verosimilitudes** entre modelos anidados: $\Lambda=-2(\ell_0-\ell_1)\sim\chi^2_r$
+
+</div>
+:::
+::: {.tarjeta}
+<div class="paso">2 · Componente de varianza</div>
+<div class="pregunta">¿Los establecimientos realmente difieren?</div>
+
+$$H_0:\sigma_b^2=0\quad\text{vs}\quad H_1:\sigma_b^2>0$$
+
+<div class="detalle">
+
+- Una varianza no puede ser negativa: el valor nulo está **en el borde** (Self y Liang, 1987)
+- $\Lambda\sim\tfrac12\chi^2_0+\tfrac12\chi^2_1$ ⇒ $p$ = mitad del de una $\chi^2_1$
+
+</div>
+:::
+::::
+
+<div class="destacado" style="margin-top:22px">En nuestros datos: $\Lambda$ = `r dec(lr("glm_f", "gf"), 1)` con covariables ⇒ se rechaza $\sigma_b^2=0$ ($p$ < 0,001)</div>
+
+<div class="simple"><b>En simple:</b> primero preguntamos si cada variable importa; después, si los colegios realmente son distintos. Esa segunda pregunta es la que justifica usar un GLMM.</div>
+<div class="notes">Expone: Maureira. Tiempo: 1 min.</div>
+
+## Supuestos distribucionales {.teoria .lista-tarjetas}
+
+- **Distribución condicional:** dado $b_i$, la respuesta es Bernoulli con media $\operatorname{logit}^{-1}(\eta_{ij})$
+- **Independencia condicional** dentro del grupo: la correlación viene solo de compartir $b_i$
+- **Independencia entre grupos**
+- **Normalidad** de los efectos aleatorios: $\mathbf b_i\sim N_q(\mathbf 0,\mathbf D)$
+- **Efectos aleatorios independientes de las covariables**
+- **Predictor bien especificado:** linealidad en la escala logit
+- **Bernoulli:** sin dispersión libre (la sobredispersión no es identificable)
+
+<div class="notes">Expone: Maureira. Tiempo: 1 min.</div>
+
+## Estimación: una integral sin solución cerrada {.teoria}
+
+Máxima verosimilitud **marginal**: se integran los efectos aleatorios
+
+$$L(\boldsymbol\beta,\mathbf D)=\prod_{i=1}^{J}\int \prod_{j=1}^{n_i}\pi_{ij}^{y_{ij}}(1-\pi_{ij})^{1-y_{ij}}\;\phi_q(\mathbf b_i;\mathbf 0,\mathbf D)\,d\mathbf b_i$$
+
+- No hay forma cerrada ⇒ **aproximaciones numéricas**
+- `lme4::glmer`: primero calcula el efecto más probable de cada grupo y luego ajusta los parámetros
+- Los efectos aleatorios no son parámetros: se **predicen** (moda condicional) y se contraen hacia 0
+
+<div class="simple"><b>En simple:</b> como no conocemos el efecto de cada colegio, hay que promediar sobre todos sus valores posibles. Esa cuenta no tiene fórmula exacta, por eso se aproxima numéricamente.</div>
+
+<div class="notes">Expone: Maureira. Tiempo: 1 min. Si preguntan por el algoritmo: para cada valor de D, glmer calcula la moda de b_i con PIRLS y optimiza los parámetros con BOBYQA.</div>
+
+## Tres formas de aproximar la integral {.teoria}
+
+<div class="leyenda">Tabla 2. Métodos de estimación del GLMM</div>
+
+| Método | Idea | Comentario |
+|:--|:--|:--|
+| Laplace | Aproxima la integral con una campana normal alrededor de su punto más alto | Opción por defecto de `glmer`; rápida |
+| Cuadratura adaptativa | Evalúa la función en varios puntos (nodos) y los suma con pesos | Más exacta mientras más nodos; con 1 nodo es igual a Laplace |
+| PQL | Repite un modelo lineal mixto sobre una versión aproximada de la respuesta | Rápida, pero sesgada con respuestas binarias |
+
+<div class="simple"><b>En simple:</b> las tres hacen lo mismo, aproximar la integral de la diapositiva anterior. Se diferencian en precisión y rapidez; en nuestros datos usamos Laplace y cuadratura.</div>
+
+<div class="pie" style="margin-top:22px">También existe el enfoque bayesiano (MCMC, INLA), útil con pocos grupos.</div>
+
+<div class="notes">Expone: Maureira. Tiempo: 1 min. Si preguntan: Laplace usa la aproximación ∫e^h db ≈ (2π)^(q/2) |−h''(b̂)|^(−1/2) e^h(b̂), con b̂ la moda; en glmer la cuadratura solo se puede usar con un efecto aleatorio escalar, como nuestro intercepto; la PQL itera un LMM sobre una respuesta linealizada.</div>
+
+## Cómo se interpretan los parámetros {.teoria}
+
+:::: {.tarjetas .hipotesis .interpreta}
+::: {.tarjeta}
+<div class="paso">Odds ratio condicional</div>
+<div class="pregunta">¿Cuánto cambian las chances con una variable?</div>
+
+$$\mathrm{OR}=e^{\beta_k}$$
+
+<div class="detalle">
+
+- Compara a dos estudiantes del **mismo colegio**
+- OR > 1: más riesgo; OR < 1: menos
+
+</div>
+:::
+::: {.tarjeta}
+<div class="paso">Correlación intraclase (ICC)</div>
+<div class="pregunta">¿Qué parte de la variación se debe al colegio?</div>
+
+$$\mathrm{ICC}=\dfrac{\sigma_b^2}{\sigma_b^2+\pi^2/3}$$
+
+<div class="detalle">
+
+- Va de 0 a 1
+- $\pi^2/3$: variación del estudiante en la escala latente
+
+</div>
+:::
+::: {.tarjeta}
+<div class="paso">Median odds ratio (MOR)</div>
+<div class="pregunta">¿Cuánto cambian las chances al cambiar de colegio?</div>
+
+$$\mathrm{MOR}\approx e^{\text{0,954}\,\sigma_b}$$
+
+<div class="detalle">
+
+- MOR = 1: los colegios no difieren
+- Se compara directamente con los OR de las variables
+
+</div>
+:::
+::::
+<div class="simple"><b>En simple:</b> en nuestros datos, un `r pct(ICC[["gf"]], 0)` de la variación del riesgo se debe al colegio, y pasar a otro colegio al azar cambia las chances de reprobar típicamente `r dec(MOR[["gf"]], 1)` veces.</div>
+
+<div class="notes">Expone: Maureira. Tiempo: 1 min. La primera vez que se diga "odds ratio", definirlo: cuántas veces mayores son las chances de reprobar. Si preguntan: el OR condicional es más fuerte que el efecto poblacional (marginal, como el de un GEE). El ICC se calcula en la escala latente: π²/3 es la varianza de la distribución logística. Fórmula exacta del MOR: exp(√(2σ²_b) · Φ⁻¹(0,75)).</div>
+
+## En resumen: ¿para qué sirve el GLMM? {.teoria}
+
+**Cuándo usarlo:** respuesta binaria y datos agrupados o repetidos, como estudiantes en colegios, pacientes en hospitales o mediciones de una misma persona.
+
+:::: {.paneles}
+::: {.panel .aporta}
+<div class="titulo-panel">Qué aporta</div>
+
+- **Inferencia válida** <span class="detalle">errores estándar correctos para las variables del grupo</span>
+- **Mide cuánto difieren los grupos** <span class="detalle">ICC y MOR, además de los efectos promedio</span>
+- **Ayuda a los grupos pequeños** <span class="detalle">se apoyan en la información de todos los grupos</span>
+- **Efecto predicho de cada grupo** <span class="detalle">con su incertidumbre</span>
+:::
+::: {.panel .cuesta}
+<div class="titulo-panel">Qué cuesta</div>
+
+- **Más cómputo** <span class="detalle">y a veces problemas de convergencia</span>
+- **Supone normalidad** <span class="detalle">de los efectos aleatorios</span>
+- **Necesita suficientes grupos** <span class="detalle">con pocos, la varianza se estima mal</span>
+- **Efectos condicionales** <span class="detalle">no se comparan directamente con los de un GLM</span>
+:::
+::::
+
+<div class="destacado" style="margin-top:24px">En nuestro caso: `r J` colegios y `r ent(N)` estudiantes ⇒ las ventajas pesan más.</div>
+
+<div class="notes">Expone: Maureira. Tiempo: 0,5 min.</div>
+
+## Simulación: ¿qué método estima mejor? {.teoria}
+
+:::: {.columnas}
+::: {.ancha}
+<div class="leyenda">Figura 3. Varianza del colegio estimada en cada réplica (valor verdadero = 1, línea punteada)</div>
+
+```{r sim-fig, fig.width=6.6, fig.height=4.3, out.width="100%"}
+sim$metodo <- factor(sim$metodo, levels = c("GLM", "PQL", "Laplace", "AGQ10"), labels = c("GLM", "PQL", "Laplace", "Cuadratura"))
+sim$escenario <- factor(sim$tam, levels = c(10, 100), labels = c("10 estudiantes por grupo", "100 estudiantes por grupo"))
+ggplot(subset(sim, metodo != "GLM"), aes(metodo, sigma2)) + geom_hline(yintercept = 1, linetype = 2, colour = "grey40") +
+  geom_boxplot(fill = "#bee3f8") + facet_wrap(~escenario) + coord_cartesian(ylim = c(0, 3.2)) +
+  labs(x = NULL, y = expression(hat(sigma)[b]^2)) + tema + theme(axis.text.x = element_text(size = 12))
+sm <- function(t, mt) median(sim$sigma2[sim$tam == t & sim$metodo == mt], na.rm = TRUE)
+mn <- function(t, mt, v) mean(sim[[v]][sim$tam == t & sim$metodo == mt], na.rm = TRUE)
+```
+:::
+::: {.angosta style="font-size:22px; padding-top:30px"}
+- **Cuadratura:** la más cercana a la verdad
+- **Laplace:** bien con grupos grandes; sobrestima algo con grupos de 10
+- **PQL:** la menos confiable
+
+<div class="destacado" style="font-size:22px; margin-top:18px">⇒ Usamos Laplace y confirmamos con cuadratura</div>
+:::
+::::
+
+<div class="pie" style="margin-top:8px">Datos simulados con $\operatorname{logit}(\pi_{ij})=-3{,}5+0{,}5\,x_{ij}+b_i$, $\ \sigma_b^2=1$, 100 grupos; 100 y 50 réplicas: sirve para ilustrar, no para generalizar.</div>
+
+<div class="notes">Expone: Maureira. Tiempo: 1 min. Si preguntan por el GLM: ignora la agrupación y estima otro parámetro (marginal, atenuado). Cifras para decir: el GLM estima β0 = `r dec(mn(10, "GLM", "beta0"))` y β1 = `r dec(mn(10, "GLM", "beta1"))` (verdaderos −3,5 y 0,5); cuadratura, medianas de la varianza `r dec(sm(10, "Cuadratura"))` y `r dec(sm(100, "Cuadratura"))`; Laplace `r dec(sm(10, "Laplace"))` con grupos de 10 y `r dec(sm(100, "Laplace"))` con grupos de 100; PQL `r dec(sm(10, "PQL"))` y `r dec(sm(100, "PQL"))`, y una réplica con varianza mayor que 2 millones. Al terminar, vuelve Soto (aplicación, 17 diapositivas, 14,25 min).</div>
+
+```{r datos-origen, include=FALSE, cache=TRUE}
+# Cifras de la base original (lectura lenta: se guarda en caché)
+f_nac <- "datos/mineduc_2025/extraido/20260210_Rendimiento_2025_20260202_WEB.csv"
+con <- file(f_nac, "r"); n_col <- length(strsplit(readLines(con, n = 1), ";")[[1]]); n_nac <- 0
+repeat { x <- readLines(con, n = 500000); if (!length(x)) break; n_nac <- n_nac + length(x) }
+close(con)
+mb_csv <- file.size(f_nac) / 1e6; mb_rar <- file.size("datos/mineduc_2025/Rendimiento-por-estudiante-2025.rar") / 1e6
+dm <- read.csv2("datos/mineduc_2025/rendimiento_2025_maule.csv", fileEncoding = "UTF-8-BOM", quote = "", dec = ",")
+n_maule <- nrow(dm)
+dj <- subset(dm, ESTADO_ESTAB == 1 & COD_ENSE2 %in% c(5, 7))
+n_media <- nrow(dj); sit <- table(dj$SIT_FIN_R)
+n_pr <- sum(dj$SIT_FIN_R %in% c("P", "R"))
+prom_r <- range(dj$PROM_GRAL[dj$SIT_FIN_R == "R"]); prom_p <- range(dj$PROM_GRAL[dj$SIT_FIN_R == "P"])
+rm(dm, dj)
+```
+
+## Los datos: qué son y de dónde vienen {.aplicacion}
+
+- **Qué son:** registro administrativo del Mineduc con el **rendimiento final de cada estudiante** matriculado en Chile en 2025 (un censo, no una muestra)
+- Una fila por estudiante: situación final, promedio general, asistencia, sexo, edad, grado y datos del establecimiento (dependencia, ruralidad, comuna)
+- **`r ent(n_nac)` registros a nivel nacional · `r n_col` variables**; estudiantes anonimizados (MRUN)
+- **De dónde:** Centro de Estudios del Mineduc, portal de Datos Abiertos (datosabiertos.mineduc.cl), conjunto *Rendimiento por estudiante 2025*, descargado el 1 de diciembre de 2026
+- **Archivo:** `.rar` de `r dec(mb_rar, 0)` MB con el CSV nacional (`r dec(mb_csv, 0)` MB, separado por `;`), el diccionario de variables y una tabla de frecuencias
+
+<div class="destacado" style="margin-top:20px">Estructura jerárquica natural: estudiante → establecimiento → comuna</div>
+
+<div class="notes">Expone: Soto. Tiempo: 0,75 min. Datos públicos; todo el procesamiento se hizo en R (scripts en la carpeta R/ del proyecto).</div>
+
+## Tratamiento: de la base nacional a la muestra {.aplicacion}
+
+<div class="leyenda">Tabla 3. Filtros aplicados</div>
+
+| Paso | Registros | Se excluyen |
+|:--|--:|--:|
+| Base nacional 2025 | `r ent(n_nac)` | |
+| Región del Maule (todos sus establecimientos están funcionando) | `r ent(n_maule)` | `r ent(n_nac - n_maule)` |
+| Enseñanza media de jóvenes (HC y TP o artística) | `r ent(n_media)` | `r ent(n_maule - n_media)` |
+| Solo promovidos y reprobados (sin trasladados ni retirados) | `r ent(n_pr)` | `r ent(n_media - n_pr)` |
+| Con edad registrada ⇒ **muestra final** | **`r ent(N)`** | `r ent(n_pr - N)` |
+
+<div class="destacado">`r ent(N)` estudiantes · `r J` establecimientos · `r K` comunas</div>
+
+<div class="notes">Expone: Soto. Tiempo: 0,75 min. Básica, educación especial y adultos se excluyen porque tienen otras reglas de evaluación y otra población.</div>
+
+## Construcción de la variable respuesta {.aplicacion}
+
+<div class="leyenda">Tabla 4. Situación final (`SIT_FIN_R`) en la enseñanza media de jóvenes</div>
+
+| Código | Significado | Estudiantes | Uso |
+|:--:|:--|--:|:--|
+| P | Promovido | `r ent(sit[["P"]])` | `reprueba = 0` |
+| R | Reprobado | `r ent(sit[["R"]])` | `reprueba = 1` |
+| T | Trasladado | `r ent(sit[["T"]])` | Excluido: su situación final no queda en este establecimiento |
+| Y | Retirado | `r ent(sit[["Y"]])` | Excluido: no hay aprobación ni reprobación |
+
+- Se usa `SIT_FIN_R` y no `SIT_FIN`: esta última junta trasladados y retirados en un solo código
+- La reprobación la decide el establecimiento con la regla de promoción (Decreto 67/2018), que combina **notas** y **asistencia** (85 % como regla general)
+
+<div class="notes">Expone: Soto. Tiempo: 0,75 min.</div>
+
+## Variables excluidas y por qué {.aplicacion}
+
+<div class="leyenda">Tabla 5. Variables de la base que no entran al modelo</div>
+
+| Variable | Motivo |
+|:--|:--|
+| Promedio general (`PROM_GRAL`) | Define la reprobación (reprobados `r dec(prom_r[1], 1)`–`r dec(prom_r[2], 1)`; promovidos `r dec(prom_p[1], 1)`–`r dec(prom_p[2], 1)`): sería explicar *Y* con *Y* |
+| Asistencia | También es parte de la regla de promoción ⇒ solo como análisis de sensibilidad |
+| Edad en años | Casi igual al grado ⇒ se usa **sobreedad** (edad ≥ grado + 15 al 30 de junio) |
+| Rama, sector y especialidad | Solo existen en TP ⇒ quedan resumidas en la modalidad |
+| Identificadores y nombres | No son predictores; el RBD define el grupo (efecto aleatorio) |
+| Comuna | Queda para un modelo de tres niveles |
+
+<div class="pie">Excluir trasladados y retirados puede introducir selección: quienes se retiran podrían tener más riesgo de reprobar.</div>
+
+<div class="notes">Expone: Soto. Tiempo: 0,5 min.</div>
+
+## La variable respuesta: reprobar {.aplicacion}
+
+:::: {.columnas}
+::: {.ancha}
+<div class="leyenda">Figura 4. Tasa de reprobación y tamaño de cada establecimiento</div>
+
+```{r resp-fig, fig.width=6.6, fig.height=4.2, out.width="100%"}
+de <- data.frame(n = as.numeric(n_e), tasa = 100 * as.numeric(r_e))
+ggplot(de, aes(n, tasa)) + geom_hline(yintercept = 100 * E / N, linetype = 2, colour = "grey40") +
+  geom_point(colour = azul, alpha = 0.7, size = 2.4) + scale_x_log10(breaks = c(10, 30, 100, 300, 1000)) +
+  labs(x = "Estudiantes del establecimiento (escala log)", y = "Tasa de reprobación (%)") + tema
+```
+:::
+::: {.angosta style="font-size:22px; padding-top:20px"}
+- **`r ent(E)` reprobados (`r pct(E/N, 2)`)**: evento poco frecuente
+- `r J` establecimientos, mediana de `r ent(median(n_e))` estudiantes (de `r min(n_e)` a `r ent(max(n_e))`)
+- `r sum(r_e == 0)` sin ningún reprobado
+- Con 30 o más estudiantes, la tasa va de 0 % a `r dec(100 * max(r_e[n_e >= 30]), 1)` %
+:::
+::::
+
+<div class="pie" style="margin-top:6px">Línea punteada: tasa regional. Los establecimientos pequeños tienen tasas muy variables: el modelo mixto los acerca al promedio.</div>
+
+<div class="notes">Expone: Soto. Tiempo: 0,75 min.</div>
+
+## Vistazo a las covariables {.aplicacion}
+
+```{r cov-tablas}
+cat_es <- c(Mujer = "Mujer", Hombre = "Hombre", "1M" = "1° medio", "2M" = "2° medio", "3M" = "3° medio", "4M" = "4° medio",
+            No = "No", Si = "Sí", HC = "HC", TP_artistica = "TP o artística", Municipal = "Municipal",
+            Part_subvencionado = "Part. subv.", Part_pagado = "Part. pagado", Adm_delegada = "Adm. delegada", SLEP = "Servicio Local de<br>Educación Pública",
+            Urbano = "Urbano", Rural = "Rural")
+resumen <- function(v, etiqueta, estab = FALSE) {
+  t <- table(datos[[v]]); r <- tapply(datos$reprueba, datos[[v]], mean)
+  d <- data.frame(Variable = c(etiqueta, rep("", length(t) - 1)), Categoría = cat_es[names(t)],
+                  n = ent(as.integer(t)), `%` = dec(100 * as.integer(t) / N, 1),
+                  `Tasa` = paste0(dec(100 * r, 1), " %"), check.names = FALSE)
+  if (estab) d$Estab. <- as.integer(tapply(datos$rbd, datos[[v]], function(x) length(unique(x))))
+  d
+}
+t_est <- rbind(resumen("sexo", "Sexo"), resumen("grado", "Grado"), resumen("sobreedad", "Sobreedad"), resumen("modalidad", "Modalidad"))
+t_col <- rbind(resumen("dependencia", "Dependencia", TRUE), resumen("ruralidad", "Ruralidad", TRUE))
+```
+
+:::: {.columnas .tabla-chica}
+::: {.mitad}
+<div class="leyenda">Tabla 6a. Variables del estudiante</div>
+
+```{r cov-est, results='asis'}
+tabla(t_est, c("l", "l", "r", "r", "r"))
+```
+:::
+::: {.mitad}
+<div class="leyenda">Tabla 6b. Variables del establecimiento</div>
+
+```{r cov-col, results='asis'}
+tabla(t_col, c("l", "l", "r", "r", "r", "r"))
+```
+
+<div class="pie" style="margin-top:12px; font-size:16px">n: estudiantes; Tasa: tasa de reprobación; Estab.: establecimientos. Edad de `r min(datos$edad)` a `r max(datos$edad)` años (mediana `r median(datos$edad)`). Asistencia: mediana de `r dec(median(datos$asistencia), 0)` %.</div>
+:::
+::::
+
+<div class="notes">Expone: Soto. Tiempo: 0,75 min. Destacar: sobreedad (13 % contra 3 %), 1° medio y adm. delegada con las tasas más altas; particular pagado casi sin reprobados.</div>
+
+## Modelos comparados {.aplicacion}
+
+<div class="leyenda">Tabla 7. Criterios de ajuste (misma muestra; Laplace)</div>
+
+```{r comp-tabla, results='asis'}
+esp <- c(glm0 = "GLM nulo", glm_f = "GLM con covariables (sin efectos aleatorios)", g0 = "M0: intercepto aleatorio $b_i$",
+         g1 = "M1: M0 + sexo, grado, sobreedad", g2 = "M2: M1 + modalidad, dependencia, ruralidad",
+         gf = "M2′: M2 sin ruralidad (final)", gf_pen = "M3: M2′ + pendiente aleatoria de sexo")
+tc <- cf[match(names(esp), cf$modelo), ]
+tc <- data.frame(Modelo = esp, Parámetros = tc$gl, `Log-verosimilitud` = dec(tc$logLik, 1), AIC = dec(tc$AIC, 1), BIC = dec(tc$BIC, 1), check.names = FALSE)
+cat('<div class="tabla-chica">\n\n'); tabla(negrita(tc, 6), c("l", "r", "r", "r", "r")); cat('\n\n</div>\n')
+lr_pen <- lr("gf", "gf_pen"); p_pen <- 0.5 * (pchisq(lr_pen, 1, lower.tail = FALSE) + pchisq(lr_pen, 2, lower.tail = FALSE))
+```
+
+- **¿Hace falta el efecto del colegio?** Sí: Λ = `r dec(lr("glm_f", "gf"), 1)`, *p* < 0,001
+- **¿El efecto del sexo cambia entre colegios?** No: Λ = `r dec(lr_pen, 2)`, *p* = `r pv(p_pen)`
+
+<div class="simple"><b>En simple:</b> AIC y BIC premian el buen ajuste y castigan agregar parámetros; el menor gana. M2′ tiene el menor AIC y el menor BIC: es el modelo final.</div>
+
+<div class="notes">Expone: Soto. Tiempo: 1 min. Cada bloque de covariables baja el AIC y el BIC; M2′ tiene el menor AIC y el menor BIC. Colegio: GLM con covariables contra M2′, mezcla ½χ²₀ + ½χ²₁. Sexo: M2′ contra M3, mezcla ½χ²₁ + ½χ²₂ por estar en el borde.</div>
+
+## ¿Qué covariables quedan? {.aplicacion}
+
+<div class="leyenda">Tabla 8. Razón de verosimilitudes al sacar cada término de M2</div>
+
+```{r drop1-tabla, results='asis'}
+et_t <- c(sexo = "Sexo", grado = "Grado", sobreedad = "Sobreedad", modalidad = "Modalidad", dependencia = "Dependencia", ruralidad = "Ruralidad")
+td <- data.frame(Término = et_t[d1$termino], gl = d1$gl, LRT = dec(d1$LRT, 1), p = pv(d1$p), check.names = FALSE)
+tabla(negrita(td, which(d1$termino == "ruralidad")), c("l", "r", "r", "r"))
+```
+
+<div class="destacado">Ruralidad no aporta ⇒ se elimina: AIC `r dec(cf$AIC[cf$modelo == "g2"], 1)` → `r dec(cf$AIC[cf$modelo == "gf"], 1)` y BIC `r dec(cf$BIC[cf$modelo == "g2"], 1)` → `r dec(cf$BIC[cf$modelo == "gf"], 1)`</div>
+
+<div class="notes">Expone: Soto. Tiempo: 0,5 min. Todas las demás variables aportan con p < 0,001.</div>
+
+## Función de enlace y método de estimación {.aplicacion}
+
+:::: {.columnas .tabla-chica}
+::: {.mitad}
+<div class="leyenda">Tabla 9. M2′ con distintos enlaces (Laplace)</div>
+
+```{r enl-tabla, results='asis'}
+te_ <- data.frame(Enlace = c(logit = "Logit", probit = "Probit", cloglog = "Cloglog")[enl$enlace],
+                  `Log-verosimilitud` = dec(enl$logLik, 2), AIC = dec(enl$AIC, 1), BIC = dec(enl$BIC, 1), check.names = FALSE)
+tabla(negrita(te_, which(enl$enlace == "logit")), c("l", "r", "r", "r"))
+```
+:::
+::: {.mitad}
+<div class="leyenda">Tabla 10. M2′ según el método de estimación</div>
+
+```{r met-tabla, results='asis'}
+tm <- data.frame(Método = c("Laplace", "Cuadratura (15 nodos)"), `Varianza` = dec(mf$varianza, 3),
+                 `Log-verosimilitud` = dec(mf$logLik, 2), check.names = FALSE)
+tabla(tm, c("l", "r", "r"))
+```
+:::
+::::
+
+- Mismo número de parámetros ⇒ comparar AIC equivale a comparar la verosimilitud
+- Logit: mejor ajuste (cloglog casi empata, Δ = `r dec(enl$AIC[enl$enlace == "cloglog"] - enl$AIC[enl$enlace == "logit"], 2)`; probit Δ = `r dec(enl$AIC[enl$enlace == "probit"] - enl$AIC[enl$enlace == "logit"], 1)`) y coeficientes que se leen como odds ratios
+
+<div class="destacado" style="margin-top:16px">Modelo final: M2′ con enlace logit, estimado con cuadratura de 15 nodos</div>
+
+<div class="notes">Expone: Soto. Tiempo: 0,75 min. Laplace y cuadratura dan casi lo mismo, como anticipaba la simulación con grupos grandes.</div>
+
+```{r salida-r, include=FALSE}
+op <- options(width = 125)
+salida <- capture.output(print(summary(fm$gf)))
+options(op)
+k <- grep("^Correlation of Fixed Effects", salida)
+```
+
+## Salida de R: modelo final {.aplicacion .salida}
+
+```{r salida-1, comment=""}
+cat(salida[1:(k - 1)], sep = "\n")
+```
+
+<div class="notes">Expone: Soto. Tiempo: 1,75 min.</div>
+
+## Salida de R: modelo final (continuación) {.aplicacion .salida}
+
+```{r salida-2, comment=""}
+cat(salida[k:length(salida)], sep = "\n")
+```
+
+<div class="notes">Expone: Soto. Tiempo: 0,25 min.</div>
+
+## Supuestos del modelo final {.aplicacion}
+
+<div class="leyenda">Tabla 11. Revisión de los supuestos de la parte teórica</div>
+
+<div class="tabla-chica">
+
+| Supuesto | Revisión | Resultado |
+|:--|:--|:--|
+| Distribución condicional Bernoulli | DHARMa: uniformidad de los residuos simulados | *p* = `r dec(sp("KS uniformidad (estudiante)"), 2)` (estudiante) y `r dec(sp("KS uniformidad (establecimiento)"), 2)` (establecimiento) ✔ |
+| Sin dispersión extra | DHARMa: dispersión por establecimiento | *p* = `r dec(sp("DHARMa dispersión (establecimiento)"), 2)` ✔ |
+| Predictor bien especificado | Interacciones sexo×grado y sobreedad×grado | *p* = `r pv(sp("LRT interacciones sexo:grado y sobreedad:grado"))`, pero el BIC sube `r dec(sp("Delta BIC interacciones", "estadistico"), 0)` ⇒ no se incluyen ✔ |
+| Sin colinealidad | VIF | Máximo `r dec(sp("VIF máximo", "estadistico"), 2)` ✔ |
+| Normalidad de $b_i$ | QQ y Shapiro-Wilk | W = `r dec(sp("Shapiro-Wilk", "estadistico"), 3)`, *p* = `r pv(sp("Shapiro-Wilk"))` ✘ |
+| $b_i$ independientes de las covariables | Correlación de $\hat b_i$ con la composición del establecimiento | % de sobreedad: ρ = `r dec(sp("Spearman b vs proporción sobre", "estadistico"), 2)`, *p* `r pv(sp("Spearman b vs proporción sobre"))` ✘ |
+| Convergencia | `lme4` | Sin advertencias, no singular ✔ |
+
+</div>
+
+<div class="pie" style="margin-top:4px; font-size:16px">Con el % de sobreedad del establecimiento como covariable (Mundlak): OR `r dec(sp("Mundlak: OR por 10 pp de sobreedad", "estadistico"))` por cada 10 puntos; el OR individual casi no cambia (`r orv("sobreedadSi")` → `r dec(sp("Mundlak: OR individual de sobreedad", "estadistico"))`).</div>
+
+<div class="notes">Expone: Soto. Tiempo: 1,25 min. Las demás características del establecimiento (% de hombres, % TP, ruralidad, tamaño, dependencia) no se relacionan con su efecto. El efecto contextual de la sobreedad se reporta como hallazgo y limitación.</div>
+
+## Diagnóstico gráfico del modelo final {.aplicacion}
+
+<div class="leyenda leyenda-centro">Figura 5. Residuos simulados agregados por establecimiento (DHARMa) y efectos aleatorios predichos</div>
+
+```{r diagnostico, out.width="88%"}
+knitr::include_graphics(normalizePath("resultados/final_diagnostico.png"))
+```
+
+- **Residuos (izquierda):** siguen la diagonal ⇒ sin problemas (*p* = `r dec(sp("KS uniformidad (estudiante)"), 2)` por estudiante y `r dec(sp("KS uniformidad (establecimiento)"), 2)` por colegio)
+- **Efectos aleatorios (derecha):** no del todo normales; la cola izquierda son los `r sum(r_e == 0)` colegios sin reprobados
+
+<div class="pie" style="margin-top:6px">Las curvas rojas del centro son solo orientativas: hay `r J` puntos, uno por establecimiento.</div>
+
+<div class="notes">Expone: Soto. Tiempo: 0,75 min. En los residuos DHARMa se simulan efectos aleatorios nuevos; sin atípicos. `r sp("intervalo sobre 0", "estadistico")` de `r J` establecimientos quedan sobre lo esperado y `r sp("intervalo bajo 0", "estadistico")` bajo lo esperado (IC 95 %). La curva roja del panel central marca una leve desviación en el cuantil 0,25. Los efectos por establecimiento son predicciones, no evaluaciones.</div>
+
+## Resultados: razones de odds condicionales {.aplicacion}
+
+:::: {.columnas}
+::: {.ancha}
+<div class="leyenda">Figura 6. Razones de odds condicionales (escala log) e IC 95 %, modelo final</div>
+
+```{r forest, fig.width=6.6, fig.height=4.1, out.width="100%"}
+ff <- fin[fin$termino != "(Intercept)", ]; ff$etq <- factor(nom[ff$termino], levels = rev(nom[ff$termino]))
+ggplot(ff, aes(OR, etq)) + geom_vline(xintercept = 1, linetype = 2, colour = "grey40") +
+  geom_errorbarh(aes(xmin = inf, xmax = sup), height = 0.25, linewidth = 0.8) + geom_point(size = 3, colour = azul) +
+  scale_x_log10(breaks = c(0.05, 0.1, 0.25, 0.5, 1, 2, 4)) + labs(x = "Razón de odds (escala log)", y = NULL) +
+  theme_minimal(base_size = 13)
+```
+:::
+::: {.angosta style="font-size:20px; padding-top:26px"}
+- **Más riesgo:** sobreedad (`r orv("sobreedadSi")`), hombres (`r orv("sexoHombre")`), TP o artística (`r orv("modalidadTP_artistica")`)
+- **Menos riesgo:** 2° y 3° medio (≈ `r orv("grado2M")`), 4° medio (`r orv("grado4M")`), particular subvencionado (`r orv("dependenciaPart_subvencionado")`) y pagado (`r orv("dependenciaPart_pagado")`)
+- **Sin diferencia:** Servicio Local de Educación Pública y administración delegada
+:::
+::::
+
+<div class="simple" style="margin-top:8px"><b>En simple:</b> en un colegio típico, una mujer de 1° medio sin sobreedad tiene `r pct(p_ref)` de probabilidad de reprobar; un hombre igual, `r pct(p_hom)`. Son asociaciones, no causas.</div>
+
+<div class="notes">Expone: Soto. Tiempo: 1,5 min. La primera vez que se diga "odds ratio": cuántas veces mayores son las chances de reprobar. Intervalos del 95 %: sobreedad `r ic("sobreedadSi")`; hombres `r ic("sexoHombre")`; 4° medio `r ic("grado4M")`. Particular pagado tiene muy pocos reprobados (IC muy amplio); Servicio Local de Educación Pública (SLEP) y administración delegada no difieren de municipal (sus IC incluyen 1). Perfil del recuadro: modalidad HC, colegio municipal típico (efecto del colegio = 0).</div>
+
+## Heterogeneidad entre establecimientos {.aplicacion}
+
+<div class="leyenda">Tabla 12. Variación entre establecimientos</div>
+
+```{r het, results='asis'}
+th <- data.frame(Modelo = c("M0 (nulo)", "M1", "M2′ final (cuadratura)"), Varianza = dec(H[c("g0", "g1", "gf")], 3),
+                 ICC = dec(ICC[c("g0", "g1", "gf")], 3), MOR = dec(MOR[c("g0", "g1", "gf")], 3))
+tabla(negrita(th, 3), c("l", "r", "r", "r"))
+```
+
+- **ICC:** el colegio explica `r pct(ICC[["gf"]], 0)` de la variación del riesgo (`r pct(ICC[["g0"]], 0)` sin variables)
+- **MOR = `r dec(MOR[["gf"]])`:** cambiar de colegio cambia las chances unas `r dec(MOR[["gf"]], 1)` veces
+- **R<sup>2</sup> de Nakagawa:** las variables explican `r pct(hf$R2_marginal[1], 0)`; con el colegio, `r pct(hf$R2_condicional[1], 0)`
+
+<div class="simple"><b>En simple:</b> dos estudiantes iguales no tienen el mismo riesgo en colegios distintos; el colegio pesa casi tanto como la sobreedad (`r orv("sobreedadSi")`).</div>
+
+<div class="pie">Laplace y cuadratura dan casi la misma varianza (`r dec(H[["gf_lap"]], 3)` y `r dec(H[["gf"]], 3)`); la PQL da menos (`r dec(met$varianza[met$metodo == "PQL"], 2)` vs `r dec(met$varianza[met$metodo == "Laplace"], 2)` en el modelo nulo).</div>
+
+<div class="notes">Expone: Soto. Tiempo: 1 min. El ICC se calcula en la escala latente (logística, varianza π²/3). R² de Nakagawa: marginal `r dec(hf$R2_marginal[1], 2)` (solo efectos fijos), condicional `r dec(hf$R2_condicional[1], 2)` (con efectos aleatorios).</div>
+
+## ¿Qué pasa si se ignora la agrupación? {.aplicacion}
+
+<div class="leyenda">Tabla 13. Error estándar del coeficiente (escala logit) con y sin efectos aleatorios</div>
+
+```{r ee, results='asis'}
+g_ <- subset(cof, modelo == "glm_f"); m_ <- subset(cof, modelo == "gf")
+pick <- c("dependenciaPart_subvencionado", "dependenciaPart_pagado", "dependenciaAdm_delegada", "dependenciaSLEP", "sexoHombre")
+e1 <- g_$ee_beta[match(pick, g_$termino)]; e2 <- m_$ee_beta[match(pick, m_$termino)]
+te <- data.frame(Término = nom[pick], `EE regresión logística` = dec(e1, 3), `EE GLMM` = dec(e2, 3), Razón = dec(e2 / e1, 3), check.names = FALSE)
+tabla(te, c("l", "r", "r", "r"))
+rz <- (e2 / e1)[1:4]
+pa <- pv(g_$p[g_$termino == "dependenciaAdm_delegada"]); pb <- pv(m_$p[m_$termino == "dependenciaAdm_delegada"])
+```
+
+- Para variables de **establecimiento**, el error estándar real es `r dec(min(rz), 1)` a `r dec(max(rz), 1)` veces mayor
+
+
+<div class="simple" style="margin-top:14px"><b>En simple:</b> si se ignora el colegio, el modelo cree tener más información de la que realmente hay y encuentra diferencias que no existen, como la de la administración delegada.</div>
+
+<div class="notes">Expone: Soto. Tiempo: 0,75 min. Ejemplo si lo piden: administración delegada vs municipal, p = `r pa` ignorando la agrupación y p = `r pb` con el GLMM. Para el sexo (variable del estudiante) el error casi no cambia.</div>
+
+## Sensibilidad: la asistencia {.aplicacion}
+
+La asistencia forma parte de la regla de promoción (85 % como regla general, Decreto 67/2018) ⇒ se analiza aparte.
+
+<div class="leyenda">Tabla 14. Razones de odds con y sin asistencia</div>
+
+```{r asis, results='asis'}
+sel <- c("asis_tramomenos_70", "asis_tramo70_84", "asis_tramo85_94", "sexoHombre", "sobreedadSi", "dependenciaPart_subvencionado")
+etq <- c(asis_tramomenos_70 = "Asistencia < 70 % (vs 95–100 %)", asis_tramo70_84 = "Asistencia 70–84 %", asis_tramo85_94 = "Asistencia 85–94 %",
+         sexoHombre = "Hombre", sobreedadSi = "Sobreedad", dependenciaPart_subvencionado = "Part. subvencionado (vs municipal)")
+sin_a <- fin$OR[match(sel, fin$termino)]
+ta <- data.frame(Término = etq[sel], `OR con asistencia` = dec(o5$OR[match(sel, o5$termino)]),
+                 `OR modelo final (sin asistencia)` = ifelse(is.na(sin_a), "—", dec(sin_a)), check.names = FALSE)
+tabla(ta, c("l", "r", "r"))
+```
+
+- Gradiente enorme (OR de `r dec(o5$OR[o5$termino == "asis_tramomenos_70"], 0)` con asistencia < 70 %), parte mecánica de la regla
+- Cambia las demás asociaciones (sexo sube, sobreedad baja, la ventaja del subvencionado se diluye)
+
+<div class="notes">Expone: Soto. Tiempo: 0,5 min. Al terminar, cierran ambos (3 min).</div>
+
+## Conclusiones {.cierre .lista-tarjetas .numerada}
+
+- El GLMM modela la dependencia dentro del establecimiento y cuantifica la heterogeneidad
+- El establecimiento pesa: ICC `r dec(ICC[["gf"]])` y MOR `r dec(MOR[["gf"]])` aun ajustando por covariables
+- Más riesgo: sobreedad, hombres, TP o artística. Menos: grados superiores y particulares. La ruralidad no aporta
+- Ignorar la agrupación subestima los errores estándar de las variables de establecimiento
+- Enlace logit; Laplace y cuadratura coinciden; la PQL es la menos fiable
+
+<div class="notes">Expone: Maureira y Soto. Tiempo: 2 min. También: la asistencia forma parte de la regla de promoción, por eso se trató como análisis de sensibilidad.</div>
+
+## Limitaciones y trabajo futuro {.cierre .lista-tarjetas}
+
+- Un solo año; sin variables socioeconómicas ⇒ asociaciones, no causalidad
+- Exclusión de retirados y trasladados puede introducir selección
+- El efecto del establecimiento se relaciona con su % de sobreedad (efecto contextual); la dependencia entre compañeros del mismo curso no se modeló
+- **Próximos pasos:** efectos contextuales (Mundlak), más niveles (curso dentro del establecimiento, comuna), varios años, covariables socioeconómicas, comparación con GEE y con un enfoque bayesiano
+
+<div class="notes">Expone: Maureira y Soto. Tiempo: 1 min.</div>
+
+## Respaldo: referencias principales {.respaldo}
+
+<div class="pie" style="margin-top:0; font-size:16px; line-height:1.35">
+
+- Agresti, A. (2013). *Categorical data analysis* (3.ª ed.). Wiley.
+- Bates, D., Mächler, M., Bolker, B. y Walker, S. (2015). Fitting linear mixed-effects models using lme4. *Journal of Statistical Software*, 67(1), 1–48.
+- Breslow, N. E. y Clayton, D. G. (1993). Approximate inference in generalized linear mixed models. *Journal of the American Statistical Association*, 88(421), 9–25.
+- Centro de Estudios del Ministerio de Educación de Chile. (2026). *Rendimiento por estudiante 2025* [Base de datos]. Datos Abiertos Mineduc. https://datosabiertos.mineduc.cl
+- Hartig, F. (2026). *DHARMa: Residual diagnostics for hierarchical (multi-level/mixed) regression models* (versión 0.5.1, paquete de R). https://CRAN.R-project.org/package=DHARMa
+- Larsen, K. y Merlo, J. (2005). Appropriate assessment of neighborhood effects on individual health: Integrating random and fixed effects in multilevel logistic regression. *American Journal of Epidemiology*, 161(1), 81–88.
+- McCulloch, C. E. y Neuhaus, J. M. (2011). Misspecifying the shape of a random effects distribution: Why getting it wrong may not matter. *Statistical Science*, 26(3), 388–402.
+- McCulloch, C. E., Searle, S. R. y Neuhaus, J. M. (2008). *Generalized, linear, and mixed models* (2.ª ed.). Wiley.
+- Mundlak, Y. (1978). On the pooling of time series and cross section data. *Econometrica*, 46(1), 69–85.
+- Nakagawa, S. y Schielzeth, H. (2013). A general and simple method for obtaining R² from generalized linear mixed-effects models. *Methods in Ecology and Evolution*, 4(2), 133–142.
+- Self, S. G. y Liang, K.-Y. (1987). Asymptotic properties of maximum likelihood estimators and likelihood ratio tests under nonstandard conditions. *Journal of the American Statistical Association*, 82(398), 605–610.
+- Verbeke, G. y Lesaffre, E. (1996). A linear mixed-effects model with heterogeneity in the random-effects population. *Journal of the American Statistical Association*, 91(433), 217–221.
+
+</div>

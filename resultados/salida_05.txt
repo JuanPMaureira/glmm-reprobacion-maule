@@ -1,0 +1,23 @@
+﻿Rscript.exe : boundary (singular) fit: see help('isSingular')
+En línea: 3 Carácter: 1
++ & "C:\Program Files\R\R-4.5.3\bin\Rscript.exe" --vanilla --encoding=U ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (boundary (singu...p('isSingular'):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+boundary (singular) fit: see help('isSingular')
+boundary (singular) fit: see help('isSingular')
+boundary (singular) fit: see help('isSingular')
+boundary (singular) fit: see help('isSingular')
+boundary (singular) fit: see help('isSingular')
+Escenario con 10 estudiantes por establecimiento terminado
+Escenario con 100 estudiantes por establecimiento terminado
+  tam  metodo beta0 beta1   sigma2
+1  10   AGQ10 -3.51 0.494 1.05e+00
+2 100   AGQ10 -3.51 0.517 9.77e-01
+3  10     GLM -3.06 0.453       NA
+4 100     GLM -3.09 0.484       NA
+5  10 Laplace -3.56 0.492 1.16e+00
+6 100 Laplace -3.51 0.517 9.56e-01
+7  10     PQL -3.48 0.503 1.51e+00
+8 100     PQL -3.39 0.508 4.87e+04

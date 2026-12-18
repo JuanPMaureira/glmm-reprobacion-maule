@@ -1,0 +1,132 @@
+== Convergencia ==
+g0 | singular: FALSE | sin advertencias 
+g1 | singular: FALSE | sin advertencias 
+g2r | singular: FALSE | sin advertencias 
+g2 | singular: FALSE | sin advertencias 
+g3 | singular: FALSE | sin advertencias 
+g4 | singular: FALSE | sin advertencias 
+g2_agq | singular: FALSE | sin advertencias 
+
+== Comparación ==
+ modelo gl    logLik      AIC      BIC
+   glm0  1 -9370.467 18742.93 18752.00
+   glm2 11 -8536.493 17094.99 17194.73
+     g0  2 -8797.275 17598.55 17616.68
+     g1  7 -8239.039 16492.08 16555.55
+    g2r 13 -8201.561 16429.12 16547.00
+     g2 12 -8201.561 16427.12 16535.93
+     g3 14 -8200.933 16429.87 16556.81
+     g4 13 -6526.592 13079.18 13197.06
+
+== H0: varianza del intercepto = 0 ==
+Modelo nulo: LR = 1146.4 p = < 2.22e-16 
+Con covariables: LR = 669.9 p = < 2.22e-16 
+H0: sin pendiente aleatoria de sexo: LR = 1.26 p = 0.39796 
+
+== Modelos anidados ==
+Data: datos
+Models:
+g0: reprueba ~ 1 + (1 | rbd)
+g1: reprueba ~ sexo + grado + sobreedad + (1 | rbd)
+g2r: reprueba ~ sexo + grado + sobreedad + modalidad + dependencia + ruralidad + (1 | rbd)
+g4: reprueba ~ sexo + grado + sobreedad + modalidad + dependencia + asis10 + (1 | rbd)
+    npar   AIC   BIC  logLik -2*log(L)    Chisq Df Pr(>Chisq)    
+g0     2 17598 17617 -8797.3     17594                           
+g1     7 16492 16556 -8239.0     16478 1116.472  5  < 2.2e-16 ***
+g2r   13 16429 16547 -8201.6     16403   74.956  6   3.92e-14 ***
+g4    13 13079 13197 -6526.6     13053 3349.938  0               
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+== LRT por término en M2 (con ruralidad): la ruralidad no aporta y se excluye ==
+Single term deletions
+
+Model:
+reprueba ~ sexo + grado + sobreedad + modalidad + dependencia + 
+    ruralidad + (1 | rbd)
+            npar   AIC    LRT   Pr(Chi)    
+<none>           16429                     
+sexo           1 16527 100.12 < 2.2e-16 ***
+grado          3 17098 674.87 < 2.2e-16 ***
+sobreedad      1 16754 326.45 < 2.2e-16 ***
+modalidad      1 16453  25.45 4.547e-07 ***
+dependencia    4 16464  42.56 1.274e-08 ***
+ruralidad      1 16427   0.00     0.998    
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+== M2' (sin ruralidad) frente a M2 ==
+Data: datos
+Models:
+g2: reprueba ~ sexo + grado + sobreedad + modalidad + dependencia + (1 | rbd)
+g2r: reprueba ~ sexo + grado + sobreedad + modalidad + dependencia + ruralidad + (1 | rbd)
+    npar   AIC   BIC  logLik -2*log(L) Chisq Df Pr(>Chisq)
+g2    12 16427 16536 -8201.6     16403                    
+g2r   13 16429 16547 -8201.6     16403     0  1      0.998
+
+== Heterogeneidad ==
+ modelo varianza    ICC   MOR
+     g0   1.4155 0.3008 3.111
+     g1   1.2113 0.2691 2.857
+     g2   0.8361 0.2027 2.392
+     g4   1.2218 0.2708 2.870
+ g2_agq   0.8447 0.2043 2.403
+
+== Matriz de efectos aleatorios de g3 ==
+ Groups Name        Std.Dev. Corr   
+ rbd    (Intercept) 0.91915         
+        sexoHombre  0.17570  -0.100 
+
+== Odds ratios ==
+ modelo                       termino     OR    inf    sup ee_beta         p
+   glm2                   (Intercept) 0.0429 0.0385 0.0478  0.0551  0.00e+00
+   glm2                    sexoHombre 1.5602 1.4240 1.7095  0.0466  1.38e-21
+   glm2                       grado2M 0.5138 0.4600 0.5740  0.0565  4.50e-32
+   glm2                       grado3M 0.5198 0.4652 0.5808  0.0566  6.73e-31
+   glm2                       grado4M 0.1252 0.1034 0.1515  0.0974 5.16e-101
+   glm2                   sobreedadSi 4.2803 3.7811 4.8455  0.0633 7.64e-117
+   glm2         modalidadTP_artistica 1.5578 1.4217 1.7069  0.0466  2.05e-21
+   glm2 dependenciaPart_subvencionado 0.6699 0.6071 0.7392  0.0502  1.52e-15
+   glm2        dependenciaPart_pagado 0.0888 0.0441 0.1786  0.3567  1.12e-11
+   glm2       dependenciaAdm_delegada 1.2398 1.0442 1.4722  0.0876  1.42e-02
+   glm2               dependenciaSLEP 1.1117 0.9321 1.3259  0.0899  2.39e-01
+     g2                   (Intercept) 0.0327 0.0248 0.0431  0.1410 4.90e-130
+     g2                    sexoHombre 1.6101 1.4645 1.7701  0.0483  6.75e-23
+     g2                       grado2M 0.5209 0.4653 0.5831  0.0575  8.79e-30
+     g2                       grado3M 0.5310 0.4730 0.5962  0.0591  8.61e-27
+     g2                       grado4M 0.1257 0.1035 0.1527  0.0992  5.01e-97
+     g2                   sobreedadSi 3.6877 3.2427 4.1937  0.0656  4.76e-88
+     g2         modalidadTP_artistica 1.5363 1.3001 1.8155  0.0852  4.61e-07
+     g2 dependenciaPart_subvencionado 0.5660 0.4042 0.7927  0.1718  9.26e-04
+     g2        dependenciaPart_pagado 0.0798 0.0296 0.2145  0.5049  5.48e-07
+     g2       dependenciaAdm_delegada 1.5483 0.6550 3.6599  0.4389  3.19e-01
+     g2               dependenciaSLEP 1.1876 0.6170 2.2859  0.3341  6.07e-01
+ g2_agq                   (Intercept) 0.0327 0.0248 0.0432  0.1415 4.67e-129
+ g2_agq                    sexoHombre 1.6102 1.4646 1.7702  0.0483  6.64e-23
+ g2_agq                       grado2M 0.5209 0.4653 0.5831  0.0575  8.77e-30
+ g2_agq                       grado3M 0.5311 0.4730 0.5963  0.0591  8.79e-27
+ g2_agq                       grado4M 0.1257 0.1035 0.1527  0.0992  5.03e-97
+ g2_agq                   sobreedadSi 3.6870 3.2421 4.1929  0.0656  5.10e-88
+ g2_agq         modalidadTP_artistica 1.5354 1.2992 1.8146  0.0852  4.88e-07
+ g2_agq dependenciaPart_subvencionado 0.5661 0.4037 0.7939  0.1726  9.75e-04
+ g2_agq        dependenciaPart_pagado 0.0796 0.0295 0.2145  0.5060  5.66e-07
+ g2_agq       dependenciaAdm_delegada 1.5488 0.6525 3.6763  0.4410  3.21e-01
+ g2_agq               dependenciaSLEP 1.1871 0.6149 2.2918  0.3356  6.09e-01
+     g4                   (Intercept) 0.0148 0.0106 0.0207  0.1704 6.93e-135
+     g4                    sexoHombre 2.1109 1.8944 2.3522  0.0552  1.04e-41
+     g4                       grado2M 0.4450 0.3914 0.5060  0.0655  4.48e-35
+     g4                       grado3M 0.5054 0.4440 0.5753  0.0661  5.27e-25
+     g4                       grado4M 0.0996 0.0802 0.1237  0.1106  1.54e-96
+     g4                   sobreedadSi 1.8975 1.6202 2.2223  0.0806  1.93e-15
+     g4         modalidadTP_artistica 1.7324 1.4323 2.0953  0.0971  1.50e-08
+     g4 dependenciaPart_subvencionado 0.8004 0.5344 1.1986  0.2061  2.80e-01
+     g4        dependenciaPart_pagado 0.1190 0.0394 0.3591  0.5635  1.58e-04
+     g4       dependenciaAdm_delegada 1.8214 0.6460 5.1351  0.5288  2.57e-01
+     g4               dependenciaSLEP 1.5876 0.7237 3.4828  0.4008  2.49e-01
+     g4                        asis10 0.4787 0.4662 0.4916  0.0135  0.00e+00
+
+== Métodos de estimación (modelo nulo) ==
+                     metodo  beta0 varianza
+                        PQL -3.845    1.282
+                    Laplace -3.944    1.415
+ Cuadratura adaptativa (25) -3.944    1.439

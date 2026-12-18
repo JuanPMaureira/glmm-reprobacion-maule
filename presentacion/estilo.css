@@ -1,0 +1,215 @@
+/* Estilo de la presentación ioslides, igual al PPT (plantilla UCM). */
+:root { --azul: #30478A; --celeste: #01A0E1; --texto: #262626; --gris: #595959; --tinte: #ECF1FA; }
+
+slides > slide {
+  font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif;
+  color: var(--texto); background: #fff !important;
+}
+
+/* Marca de agua (sello UCM) en las diapositivas de contenido */
+slides > slide:not(.title-slide):not(.backdrop)::before {
+  content: ""; position: absolute; left: 50%; top: 52%; width: 610px; height: 610px;
+  transform: translate(-50%, -50%); background: url("img/marca_ucm.png") center / contain no-repeat;
+  opacity: 0.09; pointer-events: none; z-index: 0;
+}
+slides > slide > hgroup, slides > slide > article { position: relative; z-index: 1; }
+
+/* Número de diapositiva abajo a la derecha */
+slides { counter-reset: diapo; }
+slides > slide { counter-increment: diapo; }
+slides > slide:not(.title-slide):not(.backdrop)::after {
+  content: counter(diapo); position: absolute; right: 26px; bottom: 16px; font-size: 15px; color: var(--gris);
+}
+
+/* Títulos */
+slides > slide > hgroup { padding-top: 0; }
+slides > slide h2 {
+  font-family: inherit; font-weight: 400; font-size: 42px; line-height: 1.1; white-space: nowrap;
+  color: var(--texto); letter-spacing: 0;
+}
+
+/* Texto */
+slides > slide > article { font-size: 25px; line-height: 1.35; color: var(--texto); }
+slides > slide > article p { margin: 0 0 12px; }
+slides > slide > article ul, slides > slide > article ol { margin-top: 6px; }
+slides > slide > article li { margin-bottom: 9px; }
+slides > slide > article strong, slides > slide > article b { font-weight: 700; }
+.subtitulo { font-weight: 700; font-size: 27px; margin-bottom: 8px; }
+.destacado { color: var(--azul); font-size: 28px; line-height: 1.3; margin-top: 34px; }
+.pie { font-size: 18px; color: var(--gris); margin-top: 28px; }
+.leyenda { font-size: 16px; color: #404040; margin: 0 0 4px; }
+.leyenda-centro { text-align: center; }
+
+/* Viñetas como en el PPT */
+slides > slide > article ul > li:before { content: "\2022"; font-weight: 400; margin-left: -0.9em; }
+
+/* Tablas al estilo del PPT: solo líneas horizontales (anula el estilo rmdtable de ioslides) */
+article table.rmdtable, article table {
+  width: auto !important; border-collapse: collapse !important; border-spacing: 0 !important;
+  border: none !important; margin: 0 0 14px; background: transparent !important;
+}
+article table.rmdtable tr, article table.rmdtable tr:nth-child(odd) { background: transparent !important; }
+article table.rmdtable th {
+  background: transparent !important; color: var(--texto) !important; font-size: 21px !important; font-weight: 700 !important;
+  padding: 5px 14px !important; border: none !important; border-bottom: 2px solid #404040 !important; white-space: nowrap;
+}
+article table.rmdtable td, article table.rmdtable tr > td:first-child {
+  background: transparent !important; color: var(--texto) !important; font-size: 21px !important; font-weight: 400;
+  padding: 5px 14px !important; border: none !important; border-bottom: 1px solid #d9d9d9 !important; height: auto !important;
+}
+article table.rmdtable tr:last-child td { border-bottom: 2px solid #404040 !important; }
+article table.rmdtable td strong { font-weight: 700; }
+
+/* Recuadro "En simple" para el público sin formación estadística */
+.simple { background: var(--tinte); border-radius: 10px; padding: 10px 18px; margin-top: 22px; font-size: 20px; line-height: 1.35; }
+.simple b:first-child { color: var(--azul); }
+
+/* Dos columnas */
+.columnas { display: flex; gap: 30px; align-items: flex-start; }
+.columnas > .ancha { flex: 0 0 60%; }
+.columnas > .ancha .leyenda { font-size: 15px; }
+.columnas > .angosta { flex: 1; font-size: 25px; padding-top: 40px; }
+
+/* Cifras clave (interpretación del modelo final) */
+.tarjetas { display: flex; gap: 20px; margin: 6px 0 6px; }
+.tarjeta { flex: 1; background: var(--tinte); border-radius: 12px; padding: 22px 10px 20px; text-align: center; }
+.tarjeta .cifra { font-size: 66px; font-weight: 700; color: var(--azul); line-height: 1.05; }
+.tarjeta .rotulo { font-size: 23px; font-weight: 700; margin-top: 8px; }
+.tarjeta .ic { font-size: 17px; color: var(--gris); }
+
+/* Dos paneles: lo que aporta y lo que cuesta */
+.paneles { display: flex; gap: 24px; margin-top: 16px; }
+.panel { flex: 1; border-radius: 12px; padding: 14px 22px 4px; }
+.panel.aporta { background: var(--tinte); }
+.panel.cuesta { border: 2px solid #d9d9d9; padding: 12px 20px 2px; }
+.panel .titulo-panel { font-size: 25px; font-weight: 700; color: var(--azul); margin-bottom: 6px; }
+.panel ul { margin-top: 0; }
+.panel li { font-size: 21px; line-height: 1.25; margin-bottom: 12px; }
+.panel li .detalle { display: block; font-size: 18px; color: var(--gris); }
+
+/* Fórmulas en MathML (se dibujan sin internet) */
+math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", serif; font-size: 1.05em; }
+math[display="block"] { margin: 14px 0; }
+
+/* Fórmula de Laplace con su rótulo */
+.formula { display: flex; align-items: center; gap: 40px; margin: 22px 0 4px; }
+
+/* ---------- Ajustes visuales: más cómodo a la vista ---------- */
+
+/* Fondo: franja suave detrás del título que se desvanece hacia el blanco */
+slides > slide:not(.title-slide):not(.backdrop) {
+  background: linear-gradient(180deg, #E8EEF9 0px, #F2F5FC 105px, #FFFFFF 165px) !important;
+}
+
+/* Títulos en azul institucional */
+slides > slide:not(.title-slide) h2 { color: var(--azul); }
+
+/* Etiqueta de sección sobre el título */
+slides > slide > hgroup::before {
+  position: absolute; left: 0; top: -26px; font-size: 14px; font-weight: 700;
+  letter-spacing: 0.14em; text-transform: uppercase; color: var(--celeste);
+}
+slides > slide:has(> article.intro) > hgroup::before { content: "Introducción"; }
+slides > slide:has(> article.teoria) > hgroup::before { content: "Teoría del modelo"; }
+slides > slide:has(> article.aplicacion) > hgroup::before { content: "Aplicación · Maule 2025"; }
+slides > slide:has(> article.cierre) > hgroup::before { content: "Cierre"; }
+slides > slide:has(> article.respaldo) > hgroup::before { content: "Respaldo"; }
+
+/* Listas como tarjetas (supuestos, conclusiones, limitaciones) */
+article.lista-tarjetas > ul > li {
+  position: relative; background: var(--tinte); border-radius: 10px; padding: 9px 18px 9px 46px;
+  margin-bottom: 10px; box-shadow: 0 2px 8px rgba(48, 71, 138, 0.08);
+}
+article.lista-tarjetas > ul > li:before { position: absolute; left: 22px; margin-left: 0; }
+article.numerada > ul { counter-reset: punto; }
+article.numerada > ul > li { counter-increment: punto; padding-left: 58px; }
+article.numerada > ul > li:before {
+  content: counter(punto); left: 14px; top: 50%; transform: translateY(-50%);
+  width: 30px; height: 30px; line-height: 30px; border-radius: 50%; text-align: center;
+  background: var(--celeste); color: #fff; font-size: 17px; font-weight: 700;
+}
+
+/* Viñetas en celeste */
+slides > slide > article ul > li:before { color: var(--celeste); font-weight: 700; }
+
+/* Tablas: encabezado con fondo suave */
+article table.rmdtable th { background: var(--tinte) !important; color: var(--azul) !important; border-bottom: 2px solid var(--azul) !important; }
+article table.rmdtable tr:last-child td { border-bottom: 2px solid var(--azul) !important; }
+
+/* Figuras como tarjetas */
+slides > slide > article img { border-radius: 12px; box-shadow: 0 4px 18px rgba(48, 71, 138, 0.13); background: #fff; }
+
+/* Recuadros con algo de profundidad */
+.simple, .tarjeta, .panel.aporta { box-shadow: 0 2px 8px rgba(48, 71, 138, 0.08); }
+.panel.cuesta { background: #fff; }
+
+/* Número de diapositiva en una píldora */
+slides > slide:not(.title-slide):not(.backdrop)::after {
+  background: var(--tinte); color: var(--azul); font-weight: 700; font-size: 14px;
+  border-radius: 999px; padding: 2px 12px; right: 22px; bottom: 14px;
+}
+
+/* Portada */
+slides > slide.title-slide {
+  background:
+    url("img/logo_ucm.png") center 72px / 400px auto no-repeat,
+    linear-gradient(to right, var(--azul) 50%, var(--celeste) 50%) center top / 43% 26px no-repeat,
+    linear-gradient(to right, var(--azul) 50%, var(--celeste) 50%) center bottom / 62.5% 26px no-repeat,
+    #fff !important;
+}
+slides > slide.title-slide hgroup {
+  position: absolute; left: 0; right: 0; top: 300px; bottom: auto; padding: 0 60px; text-align: center;
+}
+slides > slide.title-slide hgroup h1 {
+  font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; font-weight: 400; font-size: 54px;
+  line-height: 1.15; color: var(--texto); letter-spacing: 0;
+}
+slides > slide.title-slide hgroup h2 {
+  font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; font-weight: 400; font-size: 25px;
+  color: #404040; margin-top: 34px; letter-spacing: 0;
+}
+slides > slide.title-slide hgroup p {
+  font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; font-size: 25px; line-height: 1.4;
+  color: #404040; margin: 0; letter-spacing: 0;
+}
+slides > slide.title-slide hgroup p.date { margin-top: 0; }
+
+/* ---------- Sección de datos y modelos (versión 2) ---------- */
+/* Dos columnas iguales */
+.columnas > .mitad { flex: 1 1 0; min-width: 0; }
+/* Tablas con más filas */
+.tabla-chica table.rmdtable th, .tabla-chica table.rmdtable td,
+.tabla-chica table.rmdtable tr > td:first-child { font-size: 16px !important; padding: 3px 9px !important; }
+/* Salida cruda de R */
+slides > slide > article.salida pre, slides > slide > article.salida pre code {
+  font-size: 12.5px !important; line-height: 1.22 !important; letter-spacing: 0 !important;
+}
+slides > slide > article.salida pre {
+  width: auto !important; left: 0 !important; padding: 10px 16px !important; margin: 0 !important;
+  background: #fafbfe; border-radius: 10px; box-shadow: 0 2px 8px rgba(48, 71, 138, 0.08);
+}
+/* Tablas lado a lado: sin saltos de línea dentro de las celdas */
+.columnas.tabla-chica table.rmdtable td, .columnas.tabla-chica table.rmdtable th { white-space: nowrap !important; }
+
+/* Diapositiva del modelo: tres tarjetas con las partes de la fórmula */
+.tarjetas.modelo { margin-top: 14px; align-items: stretch; }
+.tarjetas.modelo .tarjeta { padding: 14px 12px 12px; display: flex; flex-direction: column; justify-content: space-between; }
+.tarjetas.modelo .tarjeta:nth-child(2) { flex: 1.7; }
+.tarjetas.modelo .tarjeta p { margin: 8px 0; }
+.tarjeta .paso { font-size: 19px; font-weight: 700; color: var(--azul); }
+.tarjetas.modelo .tarjeta .ic { font-size: 16px; }
+.caso { font-size: 22px; margin-top: 18px; }
+.caso p { margin: 0; }
+/* Diapositiva de hipótesis: dos tarjetas */
+.tarjetas.hipotesis { margin-top: 10px; }
+.tarjetas.hipotesis .tarjeta { text-align: left; padding: 16px 22px 10px; }
+.tarjetas.hipotesis .paso { font-size: 20px; }
+.tarjeta .pregunta { font-size: 21px; margin-top: 4px; }
+.tarjetas.hipotesis .tarjeta > p { margin: 10px 0 6px; text-align: center; }
+.tarjeta .detalle ul { margin: 0; }
+.tarjeta .detalle li { font-size: 17px; line-height: 1.3; margin-bottom: 6px; color: #444; }
+.tarjeta .detalle ul { margin-left: 20px !important; padding-left: 0 !important; }
+
+/* Diapositiva de interpretación: tres tarjetas */
+.tarjetas.interpreta .tarjeta { padding: 16px 18px 8px; }
+.tarjetas.interpreta .pregunta { font-size: 19px; line-height: 1.3; min-height: 50px; }

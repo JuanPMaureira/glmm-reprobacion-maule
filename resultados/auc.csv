@@ -1,0 +1,5 @@
+"modelo","AUC"
+"glm2",0.736680139571275
+"g2 solo efectos fijos",0.735778957335871
+"g2 con efecto de establecimiento",0.802699210641245
+"g4 con efecto de establecimiento",0.900187037095412

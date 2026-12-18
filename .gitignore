@@ -1,0 +1,25 @@
+# Datos brutos del Mineduc (se descargan desde datos abiertos; la base nacional supera el límite de GitHub)
+datos/mineduc_2025/
+
+# Herramientas locales y respaldos
+herramientas/
+respaldo/
+
+# Documentos del curso y material no usado
+Trabajo_Final_modelos_lineales.pdf
+Escala_de_apreciacion_trabajoFinal.pdf
+Presentacion_GLMM.pptx
+Plan_de_accion_GLMM.md
+
+# Archivos auxiliares de R y knitr
+.Rhistory
+.RData
+.Rproj.user/
+*_cache/
+*_files/
+
+# Sistema
+.claude/
+Thumbs.db
+desktop.ini
+~$*

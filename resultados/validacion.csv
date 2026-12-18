@@ -1,0 +1,5 @@
+"escenario","n_prueba","AUC","Brier"
+"Estudiantes nuevos, con efecto del establecimiento",12809,0.779544416167171,0.0295133667409997
+"Estudiantes nuevos, solo efectos fijos",12809,0.716492920204297,0.0305252943557883
+"Establecimientos nuevos, solo efectos fijos",14928,0.720055676231473,0.0331852918078
+"g5 dentro de la muestra (referencia)",64044,0.900653381298066,0.0248000568482331

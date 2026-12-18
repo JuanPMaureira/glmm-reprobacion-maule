@@ -1,0 +1,88 @@
+ modelo gl     logLik       AIC       BIC
+   glm0  1 -9370.4670 18742.934 18752.001
+  glm_f 11 -8536.4931 17094.986 17194.727
+     g0  2 -8797.2748 17598.550 17616.684
+     g1  7 -8239.0386 16492.077 16555.549
+     g2 13 -8201.5608 16429.122 16546.997
+     gf 12 -8201.5608 16427.122 16535.929
+ gf_pen 14 -8200.9326 16429.865 16556.808
+      termino gl          LRT             p
+1        sexo  1 1.001191e+02  1.435020e-23
+2       grado  3 6.748690e+02 5.905389e-146
+3   sobreedad  1 3.264530e+02  5.693079e-73
+4   modalidad  1 2.544694e+01  4.547180e-07
+5 dependencia  4 4.256397e+01  1.274396e-08
+6   ruralidad  1 6.492086e-06  9.979670e-01
+  enlace     logLik       AIC       BIC
+   logit -8201.5608 16427.122 16535.929
+  probit -8209.3659 16442.732 16551.540
+ cloglog -8201.6380 16427.276 16536.084
+                     metodo  varianza    logLik      AIC
+                    Laplace 0.8361354 -8201.561 16427.12
+ Cuadratura adaptativa (15) 0.8446888 -8201.281 16426.56
+ modelo varianza    ICC   MOR R2_marginal R2_condicional
+     g0   1.4155 0.3008 3.111      0.2164         0.3752
+     g1   1.2113 0.2691 2.857      0.2164         0.3752
+ gf_lap   0.8361 0.2027 2.392      0.2164         0.3752
+     gf   0.8447 0.2043 2.403      0.2164         0.3752
+plotResiduals() for datasets larger than 10,000 displays a spline instead of quantile regression lines for the sake of speed. To switch back to quantile regression lines, use the argument quantreg = T and have in mind that the function may take a while to compute and display the lines.
+null device 
+          1 
+null device 
+          1 
+null device 
+          1 
+null device 
+          1 
+             supuesto                                         prueba
+1        convergencia                                       singular
+2        convergencia                                   advertencias
+3        colinealidad                                     VIF máximo
+4           Bernoulli                    KS uniformidad (estudiante)
+5           Bernoulli               KS uniformidad (establecimiento)
+6          dispersión            DHARMa dispersión (establecimiento)
+7            atípicos              DHARMa atípicos (establecimiento)
+8      especificación LRT interacciones sexo:grado y sobreedad:grado
+9      especificación                        Delta AIC interacciones
+10     especificación                        Delta BIC interacciones
+11 efectos aleatorios                              intervalo sobre 0
+12 efectos aleatorios                               intervalo bajo 0
+13         normalidad                                   Shapiro-Wilk
+14      independencia                Spearman b vs proporción hombre
+15      independencia                 Spearman b vs proporción sobre
+16      independencia                    Spearman b vs proporción tp
+17      independencia                 Spearman b vs proporción rural
+18      independencia                       Spearman b vs log tamaño
+19      independencia               Kruskal-Wallis b por dependencia
+20      independencia   Mundlak: LRT % sobreedad del establecimiento
+21      independencia             Mundlak: OR por 10 pp de sobreedad
+22      independencia            Mundlak: OR individual de sobreedad
+23      independencia          Mundlak: varianza del establecimiento
+24      independencia                             Mundlak: Delta AIC
+25      independencia                             Mundlak: Delta BIC
+   estadistico         p
+1     0.000000        NA
+2     0.000000        NA
+3     1.101624        NA
+4     0.003349 4.690e-01
+5     0.035855 9.705e-01
+6     0.390665 8.000e-02
+7     0.000000 5.000e-01
+8    14.528168 2.426e-02
+9    -2.528168        NA
+10   51.875786        NA
+11   45.000000        NA
+12    8.000000        NA
+13    0.977644 4.440e-03
+14   -0.038477 6.021e-01
+15    0.360099 4.456e-07
+16    0.143281 5.106e-02
+17    0.004651 9.498e-01
+18    0.028293 7.015e-01
+19    0.269574 9.917e-01
+20   18.533012 1.670e-05
+21    1.752013        NA
+22    3.612484        NA
+23    0.712743        NA
+24  -16.533012        NA
+25   -7.465687        NA

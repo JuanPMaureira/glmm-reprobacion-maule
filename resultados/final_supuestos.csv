@@ -1,0 +1,26 @@
+"supuesto","prueba","estadistico","p"
+"convergencia","singular",0,NA
+"convergencia","advertencias",0,NA
+"colinealidad","VIF máximo",1.10162392785241,NA
+"Bernoulli","KS uniformidad (estudiante)",0.0033492460165,0.468987025826858
+"Bernoulli","KS uniformidad (establecimiento)",0.0358553690725677,0.970546566434742
+"dispersión","DHARMa dispersión (establecimiento)",0.390665230508173,0.08
+"atípicos","DHARMa atípicos (establecimiento)",0,0.5
+"especificación","LRT interacciones sexo:grado y sobreedad:grado",14.5281677626517,0.0242616802132225
+"especificación","Delta AIC interacciones",-2.52816776265172,NA
+"especificación","Delta BIC interacciones",51.8757859940815,NA
+"efectos aleatorios","intervalo sobre 0",45,NA
+"efectos aleatorios","intervalo bajo 0",8,NA
+"normalidad","Shapiro-Wilk",0.977644431435593,0.0044398961910901
+"independencia","Spearman b vs proporción hombre",-0.0384769607016937,0.602080219266338
+"independencia","Spearman b vs proporción sobre",0.360098702902452,4.45576030299961e-07
+"independencia","Spearman b vs proporción tp",0.143280802938204,0.0510576577309876
+"independencia","Spearman b vs proporción rural",0.00465095299341156,0.949763894703669
+"independencia","Spearman b vs log tamaño",0.0282929008107737,0.701468234690495
+"independencia","Kruskal-Wallis b por dependencia",0.269573753254917,0.991692680852325
+"independencia","Mundlak: LRT % sobreedad del establecimiento",18.5330122283704,1.66986854484308e-05
+"independencia","Mundlak: OR por 10 pp de sobreedad",1.75201252095363,NA
+"independencia","Mundlak: OR individual de sobreedad",3.61248411332327,NA
+"independencia","Mundlak: varianza del establecimiento",0.712743085966397,NA
+"independencia","Mundlak: Delta AIC",-16.5330122283704,NA
+"independencia","Mundlak: Delta BIC",-7.46568660224875,NA

@@ -1,0 +1,523 @@
+---
+title: "Modelo Lineal Generalizado Mixto con respuesta binaria"
+subtitle: "Aplicación a la reprobación escolar en la enseñanza media de la Región del Maule, 2025"
+author: "Juan Pablo Maureira Sanhueza y Martín Soto Cabezas"
+date: "Trabajo Final de Modelos Lineales · Magíster de Data Science, Universidad Católica del Maule · Profesora: Carolina Marchant · 16 de diciembre de 2026"
+lang: es
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    toc_float: true
+    number_sections: true
+    self_contained: true
+    math_method: mathml
+---
+
+```{r raiz, include=FALSE}
+knitr::opts_knit$set(root.dir = normalizePath(".."))   # raíz del proyecto (el .Rmd está en informe/)
+```
+
+```{css impresion, echo=FALSE}
+/* Formato al imprimir o guardar como PDF */
+@media print {
+  #TOC { display: none !important; }
+  a[href]:after { content: none !important; }
+  h1, h2, h3, h4 { break-after: avoid; }
+  img, .figure, tr { break-inside: avoid; }
+  p.caption { break-before: avoid; }
+  pre, pre code { font-size: 8pt !important; line-height: 1.3; }
+}
+@page { margin: 2cm 2cm 2.2cm; @bottom-center { content: counter(page); font-size: 10pt; } }
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE, fig.align = "center",
+                      out.width = "92%", dpi = 110)
+suppressMessages({library(lme4); library(ggplot2)})
+options(knitr.kable.NA = "—")
+
+# Formato con coma decimal y punto de miles
+dec <- function(x, d = 2) format(round(x, d), nsmall = d, decimal.mark = ",", big.mark = ".", trim = TRUE)
+ent <- function(x) format(x, big.mark = ".", decimal.mark = ",", scientific = FALSE, trim = TRUE)
+pct <- function(x, d = 1) paste0(dec(100 * x, d), " %")
+pv  <- function(p) ifelse(p < 0.001, "< 0,001", dec(p, 3))
+fmt <- list(decimal.mark = ",", big.mark = ".")
+
+datos <- readRDS("datos/analisis_maule_2025.rds")
+m     <- readRDS("resultados/modelos.rds")
+co    <- read.csv("resultados/odds_ratios.csv")
+cmp   <- read.csv("resultados/comparacion_modelos.csv")
+het   <- read.csv("resultados/heterogeneidad.csv")
+met   <- read.csv("resultados/metodos_estimacion.csv")
+aucs  <- read.csv("resultados/auc.csv")
+sup   <- read.csv("resultados/final_supuestos.csv"); enl <- read.csv("resultados/final_enlaces.csv")
+sp    <- function(prueba, col = "p") sup[[col]][sup$prueba == prueba]
+
+N <- nrow(datos); E <- sum(datos$reprueba); J <- nlevels(datos$rbd); K <- nlevels(droplevels(datos$comuna))
+fin <- subset(co, modelo == "g2_agq")
+orf <- function(t) with(fin[fin$termino == t, ], paste0(dec(OR), " (IC 95 %: ", dec(inf), "–", dec(sup), ")"))
+orp <- function(t) with(fin[fin$termino == t, ], paste0("OR ", dec(OR), "; IC 95 %: ", dec(inf), "–", dec(sup)))   # para usar entre paréntesis
+ll  <- setNames(cmp$logLik, cmp$modelo); gl <- setNames(cmp$gl, cmp$modelo)
+H   <- setNames(het$varianza, het$modelo); ICC <- setNames(het$ICC, het$modelo); MOR <- setNames(het$MOR, het$modelo)
+lr  <- function(a, b) 2 * (ll[[b]] - ll[[a]])
+r2  <- performance::r2_nakagawa(m$g2)
+a_fx <- aucs$AUC[aucs$modelo == "g2 solo efectos fijos"]; a_re <- aucs$AUC[aucs$modelo == "g2 con efecto de establecimiento"]
+```
+
+# Resumen {-}
+
+Se presenta el modelo lineal generalizado mixto (GLMM) con respuesta binaria: su representación matemática, las hipótesis estadísticas asociadas, los supuestos distribucionales, los métodos de estimación (aproximación de Laplace, cuadratura de Gauss-Hermite adaptativa y cuasi-verosimilitud penalizada) y su utilidad para datos agrupados. El modelo se aplica a datos reales del Ministerio de Educación de Chile: la situación final (reprobado o promovido) de `r ent(N)` estudiantes de enseñanza media de jóvenes matriculados el año 2025 en `r J` establecimientos de la Región del Maule, de los cuales `r ent(E)` (`r pct(E/N)`) reprobaron.
+
+Un modelo logístico con intercepto aleatorio por establecimiento muestra heterogeneidad importante entre establecimientos, aun después de ajustar por las características de estudiantes y establecimientos: la varianza del intercepto es `r dec(H[["g2_agq"]])`, la correlación intraclase latente es `r dec(ICC[["g2_agq"]])` y el *median odds ratio* es `r dec(MOR[["g2_agq"]])`. Los hombres, los estudiantes con sobreedad y quienes cursan modalidad técnico-profesional o artística tienen mayores razones de odds de reprobar, mientras que 4° medio y los establecimientos particulares pagados muestran las menores. Un estudio de simulación compara los métodos de estimación y muestra que la cuasi-verosimilitud penalizada es la menos fiable con respuestas binarias raras. Todo el análisis se desarrolló en R.
+
+# Introducción
+
+En educación, como en salud o ciencias sociales, las observaciones rara vez son independientes: los estudiantes de un mismo establecimiento comparten docentes, recursos, entorno y gestión. Si esa estructura jerárquica se ignora en una regresión logística, los errores estándar de las variables medidas a nivel de establecimiento resultan demasiado pequeños y las conclusiones pueden ser engañosas. El modelo lineal generalizado mixto (GLMM) extiende el modelo lineal generalizado incorporando efectos aleatorios que capturan esa dependencia y permiten medir cuánta variación hay *entre* grupos.
+
+El fenómeno de interés es la **reprobación escolar en la enseñanza media de la Región del Maule**. La pregunta central es cuánto difiere la probabilidad de reprobar entre establecimientos y qué características de los estudiantes y de los establecimientos se asocian con ella.
+
+**Objetivos.**
+
+1. Presentar el GLMM con respuesta binaria: modelo, hipótesis, supuestos, estimación y utilidad.
+2. Cuantificar la variación entre establecimientos en la reprobación de la enseñanza media del Maule en 2025.
+3. Estimar la asociación entre la reprobación y características del estudiante (sexo, grado, sobreedad, modalidad) y del establecimiento (dependencia, ruralidad).
+4. Comparar, mediante simulación, métodos de estimación del GLMM.
+
+El informe se organiza así: la sección 2 desarrolla el modelo (representación, hipótesis, supuestos, estimación, interpretación y utilidad), la sección 3 presenta la aplicación a los datos del Maule y la sección 4 resume las conclusiones. El Anexo A declara las herramientas empleadas, incluida la ayuda de inteligencia artificial, y el Anexo B contiene los códigos.
+
+# Desarrollo del tema
+
+## De los modelos lineales al GLMM
+
+- **Modelo lineal (LM):** $Y_i=\mathbf{x}_i^\top\boldsymbol\beta+\varepsilon_i$, con errores normales independientes.
+- **Modelo lineal generalizado (GLM):** la respuesta pertenece a la familia exponencial y una función de enlace $g$ relaciona su media con un predictor lineal, $g(\mu_i)=\mathbf{x}_i^\top\boldsymbol\beta$. La regresión logística es el caso Bernoulli con enlace logit.
+- **Modelo lineal mixto (LMM):** agrega efectos aleatorios para datos agrupados o longitudinales, con respuesta normal.
+- **GLMM:** combina ambas extensiones: respuesta de la familia exponencial **y** efectos aleatorios.
+
+## Representación matemática
+
+Sea $Y_{ij}\in\{0,1\}$ la respuesta del individuo $j$ ($j=1,\dots,n_i$) del grupo $i$ ($i=1,\dots,J$). El GLMM logístico se define en dos niveles.
+
+**Componente aleatorio (distribución condicional de la respuesta):**
+
+$$Y_{ij}\mid \mathbf{b}_i \;\sim\; \text{Bernoulli}(\pi_{ij}),\qquad \mathbb{E}(Y_{ij}\mid\mathbf{b}_i)=\pi_{ij},\qquad \mathrm{Var}(Y_{ij}\mid\mathbf{b}_i)=\pi_{ij}(1-\pi_{ij}).$$
+
+**Componente sistemático (predictor lineal) y función de enlace:**
+
+$$\eta_{ij}=\mathbf{x}_{ij}^\top\boldsymbol\beta+\mathbf{z}_{ij}^\top\mathbf{b}_i,\qquad \operatorname{logit}(\pi_{ij})=\log\frac{\pi_{ij}}{1-\pi_{ij}}=\eta_{ij}\;\Longleftrightarrow\;\pi_{ij}=\frac{1}{1+e^{-\eta_{ij}}}.$$
+
+**Distribución de los efectos aleatorios:**
+
+$$\mathbf{b}_i\sim N_q(\mathbf{0},\mathbf{D}),\qquad \mathbf{b}_1,\dots,\mathbf{b}_J\ \text{independientes}.$$
+
+En forma matricial, para todo el conjunto de datos: $\boldsymbol\eta=\mathbf{X}\boldsymbol\beta+\mathbf{Z}\mathbf{b}$, con $\mathbf{b}\sim N(\mathbf{0},\mathbf{G})$ y $\mathbf{G}=\mathbf{I}_J\otimes\mathbf{D}$.
+
+Los componentes son:
+
+| Componente | Descripción |
+|---|---|
+| $\mathbf{X}$, $\boldsymbol\beta$ | matriz de diseño y parámetros de **efectos fijos**, comunes a toda la población |
+| $\mathbf{Z}$, $\mathbf{b}_i$ | matriz de diseño y **efectos aleatorios** específicos de cada grupo |
+| $\mathbf{D}$ | matriz de covarianzas de los efectos aleatorios; son los parámetros de varianza |
+| $g=\operatorname{logit}$ | función de enlace; también pueden usarse probit o complemento log-log |
+
+El caso más simple es el **modelo de intercepto aleatorio**, con $\mathbf{z}_{ij}=1$ y $b_i\sim N(0,\sigma_b^2)$:
+
+$$\operatorname{logit}(\pi_{ij})=\mathbf{x}_{ij}^\top\boldsymbol\beta+b_i .$$
+
+Aquí $b_i$ es el desplazamiento, en la escala logit, de la propensión del grupo $i$ respecto del grupo típico ($b_i=0$). Un modelo con **pendiente aleatoria** agrega, por ejemplo, un efecto aleatorio sobre una covariable, de modo que el efecto de esa covariable varía entre grupos.
+
+**Formulación de variable latente.** El modelo es equivalente a suponer una variable continua $Y^*_{ij}=\eta_{ij}+\varepsilon_{ij}$, con $\varepsilon_{ij}$ logístico de varianza $\pi^2/3$, y que $Y_{ij}=1$ cuando $Y^*_{ij}>0$. Esta formulación permite definir la correlación intraclase (sección 2.6).
+
+## Hipótesis estadísticas
+
+**Efectos fijos.** Para un coeficiente $\beta_k$:
+
+$$H_0:\beta_k=0\quad\text{frente a}\quad H_1:\beta_k\neq 0 .$$
+
+Se contrasta con la prueba de Wald, $z=\hat\beta_k/\widehat{\mathrm{ee}}(\hat\beta_k)\approx N(0,1)$ bajo $H_0$, o con la prueba de razón de verosimilitudes entre modelos anidados: $\Lambda=-2(\ell_0-\ell_1)\sim\chi^2_{r}$, donde $r$ es el número de parámetros que se restringen. Para un factor de varias categorías, la hipótesis conjunta es que todos sus coeficientes son nulos.
+
+**Componentes de varianza.** Para un intercepto aleatorio:
+
+$$H_0:\sigma_b^2=0\quad\text{frente a}\quad H_1:\sigma_b^2>0 .$$
+
+El valor nulo está en el **borde del espacio paramétrico**, por lo que $\Lambda$ no sigue una $\chi^2_1$. Con un solo efecto aleatorio la distribución asintótica es la mezcla $\tfrac12\chi^2_0+\tfrac12\chi^2_1$ (Self y Liang, 1987), de modo que el valor $p$ es la mitad del que daría la $\chi^2_1$. Al agregar una pendiente aleatoria correlacionada con el intercepto, la referencia es $\tfrac12\chi^2_1+\tfrac12\chi^2_2$.
+
+## Supuestos distribucionales
+
+1. **Distribución condicional:** dado $\mathbf{b}_i$, la respuesta es Bernoulli y su media depende de $\eta_{ij}$ a través del enlace elegido.
+2. **Independencia condicional:** dados los efectos aleatorios, las respuestas del mismo grupo son independientes. La correlación dentro del grupo proviene solo de compartir $\mathbf{b}_i$.
+3. **Independencia entre grupos:** los vectores $(\mathbf{y}_i,\mathbf{b}_i)$ de grupos distintos son independientes.
+4. **Normalidad de los efectos aleatorios:** $\mathbf{b}_i\sim N_q(\mathbf{0},\mathbf{D})$.
+5. **Independencia entre covariables y efectos aleatorios:** los $\mathbf{b}_i$ no dependen de $\mathbf{x}_{ij}$. Si, por ejemplo, la composición del grupo se asocia con su efecto, los coeficientes pueden sesgarse.
+6. **Especificación correcta del predictor:** linealidad en la escala del enlace, sin variables relevantes omitidas.
+7. **Sin parámetro de dispersión libre:** para una respuesta Bernoulli, la varianza queda determinada por la media, de modo que la sobredispersión no es identificable con datos binarios no agregados.
+
+## Estimación de parámetros
+
+Los parámetros son $\boldsymbol\theta=(\boldsymbol\beta,\mathbf{D})$. Se estiman por **máxima verosimilitud** sobre la verosimilitud marginal, que integra los efectos aleatorios:
+
+$$L(\boldsymbol\beta,\mathbf{D})=\prod_{i=1}^{J}\int_{\mathbb{R}^q}\;\prod_{j=1}^{n_i}\pi_{ij}^{\,y_{ij}}(1-\pi_{ij})^{1-y_{ij}}\;\phi_q(\mathbf{b}_i;\mathbf{0},\mathbf{D})\,d\mathbf{b}_i,\qquad \pi_{ij}=\operatorname{logit}^{-1}(\mathbf{x}_{ij}^\top\boldsymbol\beta+\mathbf{z}_{ij}^\top\mathbf{b}_i).$$
+
+A diferencia del modelo lineal mixto, esta integral **no tiene solución cerrada**. Los métodos principales son:
+
+| Método | Idea | Comentarios |
+|---|---|---|
+| **Aproximación de Laplace** | Aproxima el integrando por una normal centrada en su moda $\hat{\mathbf{b}}_i$: $\int e^{h(\mathbf{b})}d\mathbf{b}\approx(2\pi)^{q/2}\,|-h''(\hat{\mathbf{b}})|^{-1/2}e^{h(\hat{\mathbf{b}})}$ | Es el método por defecto de `glmer`. Rápido; puede ser impreciso con grupos pequeños y respuestas raras |
+| **Cuadratura de Gauss-Hermite adaptativa (AGQ)** | Suma ponderada del integrando en $k$ nodos centrados y escalados según la moda y la curvatura | Con $k=1$ equivale a Laplace. Más exacta al aumentar $k$. En `lme4` solo con un efecto aleatorio escalar |
+| **Cuasi-verosimilitud penalizada (PQL)** | Ajusta de forma iterativa un modelo lineal mixto a una respuesta de trabajo linealizada (Breslow y Clayton, 1993) | Rápido y flexible, pero sesgado en respuestas binarias con grupos pequeños; no es verdadera máxima verosimilitud |
+| **Bayesiano (MCMC, INLA)** | Distribución a posteriori de $\boldsymbol\theta$ y $\mathbf{b}$ | Útil con pocos grupos; mayor costo computacional |
+
+En `lme4`, para cada valor de los parámetros de varianza, las modas condicionales de los efectos aleatorios se obtienen con mínimos cuadrados reponderados penalizados (PIRLS) y los parámetros se optimizan con un algoritmo sin derivadas (BOBYQA). Los efectos aleatorios no son parámetros: se **predicen** como las modas condicionales $\hat{\mathbf{b}}_i=\arg\max_{\mathbf{b}}f(\mathbf{b}\mid\mathbf{y}_i)$, análogas a los predictores empíricos de Bayes, que contraen las estimaciones de grupos pequeños hacia cero.
+
+## Interpretación de los parámetros
+
+- **Odds ratio condicional.** $e^{\beta_k}$ es la razón de odds al aumentar en una unidad $x_k$ *dentro de un mismo grupo* (con el mismo $\mathbf{b}_i$). Es una interpretación **específica del grupo**.
+- **Efecto marginal.** La probabilidad promedio en la población, $\mathbb{E}(\pi_{ij})=\int\operatorname{logit}^{-1}(\eta)\,\phi(b)\,db$, no tiene forma cerrada y los efectos poblacionales son **más débiles** (atenuados) que los condicionales. Los modelos de ecuaciones de estimación generalizadas (GEE) estiman directamente el efecto marginal (Zeger, Liang y Albert, 1988).
+- **Correlación intraclase latente.** Con intercepto aleatorio, a partir de la formulación de variable latente:
+
+$$\mathrm{ICC}=\frac{\sigma_b^2}{\sigma_b^2+\pi^2/3}.$$
+
+- **Median odds ratio (MOR).** Es la mediana de la razón de odds entre el grupo de mayor y el de menor propensión cuando se comparan dos grupos al azar:
+
+$$\mathrm{MOR}=\exp\!\big(\sqrt{2\sigma_b^2}\;\Phi^{-1}(0{,}75)\big)\approx e^{0{,}954\,\sigma_b}.$$
+
+Un MOR de 1 indica que no hay diferencias entre grupos; mientras mayor sea, más importante es el efecto del grupo (Larsen y Merlo, 2005; Merlo et al., 2006).
+
+## Utilidad del modelo
+
+- **Datos agrupados o jerárquicos:** estudiantes en establecimientos, pacientes en hospitales, mediciones repetidas en una misma persona.
+- **Inferencia correcta:** al modelar la correlación dentro del grupo, los errores estándar de las variables medidas a nivel de grupo son válidos; con una regresión logística común resultan subestimados.
+- **Cuantificación de la heterogeneidad:** permite medir qué parte de la variación se debe al grupo (ICC, MOR) y no solo estimar efectos medios.
+- **Datos desbalanceados:** admite grupos de tamaños muy distintos y los grupos pequeños "toman fuerza" del conjunto mediante la contracción.
+- **Predicción y comparación de grupos:** entrega efectos predichos por grupo, útiles para identificar establecimientos que se apartan de lo esperado, con la cautela de que son predicciones con incertidumbre.
+- **Limitaciones:** mayor costo computacional, problemas de convergencia, dependencia del supuesto de normalidad de los efectos aleatorios, interpretación condicional y estimaciones poco confiables con muy pocos grupos.
+
+# Aplicación
+
+## Datos
+
+**Fuente.** Centro de Estudios del Ministerio de Educación, base *Rendimiento por estudiante 2025* (bases públicas con MRUN, descargadas de datosabiertos.mineduc.cl el 1 de diciembre de 2026). Cada fila es un estudiante matriculado; el identificador de estudiante está enmascarado. La base nacional tiene 3.540.980 registros, de los cuales `r ent(222553)` corresponden a establecimientos de la Región del Maule.
+
+**Muestra analítica.** Establecimientos en funcionamiento de la Región del Maule, enseñanza media de jóvenes (humanístico-científica y técnico-profesional o artística), con situación final *promovido* o *reprobado*. Se excluyeron los estudiantes retirados (1.008) y trasladados (5.351), porque no tienen una situación final comparable, y un estudiante sin edad. La muestra final tiene `r ent(N)` estudiantes en `r J` establecimientos de `r K` comunas.
+
+**Variable respuesta.** `reprueba` = 1 si la situación final es reprobado y 0 si es promovido.
+
+| Variable | Nivel | Definición |
+|---|---|---|
+| Sexo | estudiante | sexo registral (mujer, hombre) |
+| Grado | estudiante | 1° a 4° medio |
+| Sobreedad | estudiante | 1 si la edad al 30 de junio es al menos *grado + 15*, es decir, un año o más sobre el rango habitual |
+| Modalidad | estudiante | humanístico-científica (HC) o técnico-profesional y artística (TP) |
+| Dependencia | establecimiento | municipal, particular subvencionado, particular pagado, administración delegada, Servicio Local de Educación Pública (SLEP) |
+| Ruralidad | establecimiento | urbano o rural |
+
+**Limitaciones de los datos.**
+
+- Es un solo año escolar y una base administrativa, no una muestra: no hay ponderadores ni diseño muestral.
+- No hay variables socioeconómicas del estudiante ni del establecimiento, por lo que las diferencias entre establecimientos pueden reflejar en parte el perfil de su alumnado.
+- La exclusión de retirados y trasladados puede introducir selección.
+- La sobreedad puede reflejar repitencias previas; se interpreta como una asociación.
+- El promedio general no se utilizó como predictor porque determina directamente la promoción. La asistencia se analiza aparte (sección 3.9), porque forma parte de la regla de promoción.
+
+## Análisis descriptivo
+
+```{r descriptivo}
+desc <- function(v, etiqueta) {
+  t <- table(datos[[v]]); r <- tapply(datos$reprueba, datos[[v]], sum)
+  cat_es <- c("1M" = "1° medio", "2M" = "2° medio", "3M" = "3° medio", "4M" = "4° medio", Si = "Sí", TP_artistica = "TP o artística",
+              Part_subvencionado = "Particular subvencionado", Part_pagado = "Particular pagado", Adm_delegada = "Administración delegada",
+              SLEP = "Servicio Local de Educación Pública")
+  cat_t <- ifelse(names(t) %in% names(cat_es), cat_es[names(t)], names(t))
+  data.frame(Variable = etiqueta, Categoría = cat_t, Estudiantes = as.integer(t),
+             Reprobados = as.integer(r), `Tasa (%)` = 100 * as.integer(r) / as.integer(t), check.names = FALSE)
+}
+d <- rbind(desc("sexo", "Sexo"), desc("grado", "Grado"), desc("sobreedad", "Sobreedad"),
+           desc("modalidad", "Modalidad"), desc("dependencia", "Dependencia"), desc("ruralidad", "Ruralidad"))
+rownames(d) <- NULL
+knitr::kable(d, digits = 2, format.args = fmt, caption = "Tabla 1. Estudiantes y tasa de reprobación por característica (muestra completa).")
+```
+
+La tasa global de reprobación es `r pct(E/N, 2)`. Los grupos de mayor tasa sin ajustar son los estudiantes con sobreedad (`r pct(mean(datos$reprueba[datos$sobreedad == "Si"]))`), los de 1° medio (`r pct(mean(datos$reprueba[datos$grado == "1M"]))`) y los hombres (`r pct(mean(datos$reprueba[datos$sexo == "Hombre"]))`). La reprobación es mucho menor en 4° medio (`r pct(mean(datos$reprueba[datos$grado == "4M"]), 2)`).
+
+```{r hist-tasa, fig.height=4, fig.cap="Figura 1. Tasa de reprobación por establecimiento (establecimientos con al menos 30 estudiantes)."}
+n_e <- tapply(datos$reprueba, datos$rbd, length); r_e <- tapply(datos$reprueba, datos$rbd, mean)
+dd <- data.frame(tasa = 100 * r_e[n_e >= 30])
+ggplot(dd, aes(tasa)) + geom_histogram(bins = 25, fill = "#2b6cb0", colour = "white") +
+  labs(x = "Tasa de reprobación (%)", y = "Establecimientos") + theme_minimal(base_size = 12)
+```
+
+Los `r J` establecimientos tienen entre `r min(n_e)` y `r ent(max(n_e))` estudiantes (mediana `r ent(median(n_e))`). La tasa de reprobación varía desde 0 % hasta `r dec(100 * max(r_e[n_e >= 30]), 1)` % entre los establecimientos con 30 o más estudiantes (mediana `r dec(100 * median(r_e[n_e >= 30]), 1)` %), y `r sum(tapply(datos$reprueba, datos$rbd, sum) == 0)` establecimientos no registran reprobados. Esta dispersión es una primera señal de heterogeneidad entre establecimientos.
+
+## Estrategia de modelación
+
+Se ajustó una secuencia de modelos con `glm` y `glmer` (paquetes `stats` y `lme4`), donde $i$ indexa el establecimiento y $j$ al estudiante:
+
+| Modelo | Especificación |
+|---|---|
+| GLM nulo | $\operatorname{logit}(\pi_{ij})=\beta_0$ |
+| GLM con covariables | $\operatorname{logit}(\pi_{ij})=\mathbf{x}_{ij}^\top\boldsymbol\beta$ (sin efectos aleatorios) |
+| M0 | $\operatorname{logit}(\pi_{ij})=\beta_0+b_i$ |
+| M1 | M0 con sexo, grado y sobreedad |
+| M2 | M1 con modalidad, dependencia y ruralidad |
+| **M2′ (modelo final)** | M2 sin ruralidad; $b_i\sim N(0,\sigma_b^2)$ |
+| M3 | M2′ con pendiente aleatoria de sexo por establecimiento |
+| M4 | M2′ con asistencia anual (sensibilidad) |
+
+Las estimaciones se obtuvieron por máxima verosimilitud con aproximación de Laplace (valor por defecto), y el modelo final M2′ se reestimó con cuadratura adaptativa de 15 nodos para confirmar que la aproximación es adecuada. Las comparaciones entre modelos usan la razón de verosimilitudes (Laplace), AIC y BIC.
+
+## Selección y comparación de modelos
+
+```{r comparacion}
+nombres <- c(glm0 = "GLM nulo", glm2 = "GLM con covariables", g0 = "M0: intercepto aleatorio", g1 = "M1: + sexo, grado, sobreedad",
+             g2r = "M2: + modalidad, dependencia, ruralidad", g2 = "M2′: M2 sin ruralidad (final)",
+             g3 = "M3: M2′ + pendiente aleatoria de sexo", g4 = "M4: M2′ + asistencia lineal")
+tab <- data.frame(Modelo = nombres[cmp$modelo], Parámetros = cmp$gl, `Log-verosimilitud` = cmp$logLik, AIC = cmp$AIC, BIC = cmp$BIC, check.names = FALSE)
+knitr::kable(tab, digits = c(0, 0, 1, 1, 1), format.args = fmt, row.names = FALSE, caption = "Tabla 2. Criterios de ajuste (misma muestra en todos los modelos).")
+```
+
+```{r lrt}
+cmpar <- data.frame(
+  Contraste = c("M0 frente a M1 (sexo, grado, sobreedad)", "M1 frente a M2 (modalidad, dependencia, ruralidad)",
+                "M2′ frente a M2 (ruralidad)", "M2′ frente a M4 (asistencia lineal)"),
+  `LR` = c(lr("g0", "g1"), lr("g1", "g2r"), lr("g2", "g2r"), lr("g2", "g4")),
+  gl = c(gl[["g1"]] - gl[["g0"]], gl[["g2r"]] - gl[["g1"]], gl[["g2r"]] - gl[["g2"]], gl[["g4"]] - gl[["g2"]]), check.names = FALSE)
+cmpar$`Valor p` <- pv(pchisq(cmpar$LR, cmpar$gl, lower.tail = FALSE))
+knitr::kable(cmpar, digits = c(0, 1, 0, 0), format.args = fmt, caption = "Tabla 3. Pruebas de razón de verosimilitudes entre modelos anidados.")
+```
+
+Cada bloque de covariables mejora el ajuste. Dentro del bloque de establecimiento, la ruralidad no aporta (LR $=$ `r dec(lr("g2", "g2r"), 3)`, $p=$ `r pv(pchisq(lr("g2", "g2r"), 1, lower.tail = FALSE))`) y al eliminarla bajan el AIC y el BIC, por lo que se adopta **M2′, el modelo M2 sin ruralidad, como modelo final**: tiene el menor AIC y el menor BIC entre los modelos sin asistencia. La asistencia se trata aparte (sección 3.9).
+
+**Función de enlace.** Con el mismo predictor de M2′ se compararon los enlaces logit, probit y log-log complementario. Con igual número de parámetros, el AIC ordena igual que la verosimilitud: logit tiene el menor AIC (`r dec(enl$AIC[enl$enlace == "logit"], 1)`), el log-log complementario queda prácticamente empatado (`r dec(enl$AIC[enl$enlace == "cloglog"], 1)`) y el probit es claramente peor (`r dec(enl$AIC[enl$enlace == "probit"], 1)`). Se mantiene el enlace logit, que además permite leer los coeficientes como razones de odds.
+
+**Prueba de la varianza del intercepto.** Con $H_0:\sigma_b^2=0$ y la mezcla $\tfrac12\chi^2_0+\tfrac12\chi^2_1$, el estadístico de razón de verosimilitudes es `r dec(lr("glm0", "g0"), 1)` en el modelo nulo y `r dec(lr("glm2", "g2"), 1)` con las covariables, ambos con valor $p<0{,}001$: se rechaza que no haya variación entre establecimientos. La pendiente aleatoria de sexo no mejora el modelo (LR $=$ `r dec(lr("g2", "g3"), 2)`, $p=$ `r pv(0.5 * (pchisq(lr("g2", "g3"), 1, lower.tail = FALSE) + pchisq(lr("g2", "g3"), 2, lower.tail = FALSE)))`), por lo que se mantiene el intercepto aleatorio.
+
+## Modelo final: efectos fijos
+
+```{r tabla-or}
+nom_term <- c("(Intercept)" = "Intercepto (mujer, 1° medio, sin sobreedad, HC, municipal)", sexoHombre = "Hombre (vs mujer)",
+  grado2M = "2° medio (vs 1°)", grado3M = "3° medio (vs 1°)", grado4M = "4° medio (vs 1°)", sobreedadSi = "Sobreedad (vs no)",
+  modalidadTP_artistica = "TP o artística (vs HC)", dependenciaPart_subvencionado = "Particular subvencionado (vs municipal)",
+  dependenciaPart_pagado = "Particular pagado (vs municipal)", dependenciaAdm_delegada = "Administración delegada (vs municipal)",
+  dependenciaSLEP = "Servicio Local de Educación Pública (vs municipal)")
+t2 <- data.frame(Término = nom_term[fin$termino], `OR condicional` = fin$OR, `IC 95 % inf.` = fin$inf, `IC 95 % sup.` = fin$sup,
+                 `Valor p` = pv(fin$p), check.names = FALSE)
+rownames(t2) <- NULL
+knitr::kable(t2, digits = 3, format.args = fmt, caption = "Tabla 4. Modelo final (M2′, cuadratura adaptativa de 15 nodos): razones de odds condicionales con intervalos de Wald.")
+```
+
+```{r forest, fig.height=4.6, fig.cap="Figura 2. Razones de odds condicionales (escala logarítmica) e intervalos de confianza del 95 %. Modelo final."}
+ff <- fin[fin$termino != "(Intercept)", ]; ff$etq <- factor(nom_term[ff$termino], levels = rev(nom_term[ff$termino]))
+ggplot(ff, aes(OR, etq)) + geom_vline(xintercept = 1, linetype = 2, colour = "grey40") +
+  geom_errorbarh(aes(xmin = inf, xmax = sup), height = 0.2) + geom_point(size = 2, colour = "#2b6cb0") +
+  scale_x_log10(breaks = c(0.05, 0.1, 0.25, 0.5, 1, 2, 4)) + labs(x = "Razón de odds (escala log)", y = NULL) + theme_minimal(base_size = 11)
+```
+
+**Interpretación (efectos condicionales, es decir, entre estudiantes de un mismo establecimiento o de establecimientos con el mismo efecto aleatorio).**
+
+- **Sexo.** Los hombres tienen una razón de odds de reprobar de `r orf("sexoHombre")` respecto de las mujeres.
+- **Grado.** Frente a 1° medio, los odds son menores en 2° (`r orp("grado2M")`), 3° (`r orp("grado3M")`) y especialmente 4° medio (`r orp("grado4M")`).
+- **Sobreedad.** Los estudiantes con sobreedad tienen `r orf("sobreedadSi")` veces los odds de reprobar de quienes están en la edad habitual. Es la asociación individual más fuerte, coherente con trayectorias escolares acumuladas.
+- **Modalidad.** La modalidad técnico-profesional o artística se asocia con `r orf("modalidadTP_artistica")`.
+- **Dependencia.** Frente a los establecimientos municipales, los particulares subvencionados tienen menores odds (`r orp("dependenciaPart_subvencionado")`) y los particulares pagados todavía menores (`r orp("dependenciaPart_pagado")`). Este último resultado se basa en solo 8 reprobados en 14 establecimientos, por lo que su intervalo es muy amplio. Los SLEP y los de administración delegada no se distinguen de los municipales (sus intervalos incluyen 1). Estas comparaciones no ajustan por nivel socioeconómico y no deben leerse como efectos causales de la dependencia.
+- **Ruralidad.** No se asocia con la reprobación una vez consideradas las demás variables (LR $=$ `r dec(lr("g2", "g2r"), 3)`), por lo que se excluyó del modelo final.
+
+Para un estudiante de referencia (mujer de 1° medio, sin sobreedad, de modalidad HC, en un establecimiento municipal con efecto aleatorio cero), la probabilidad de reprobar estimada por el modelo es `r pct(plogis(fin$OR[fin$termino == "(Intercept)"] |> log()), 1)`. Cambiar solo el sexo la lleva a `r pct(plogis(log(fin$OR[fin$termino == "(Intercept)"]) + log(fin$OR[fin$termino == "sexoHombre"])), 1)`.
+
+## Heterogeneidad entre establecimientos
+
+```{r heterogeneidad}
+th <- data.frame(Modelo = c("M0 (nulo)", "M1", "M2′ (Laplace)", "M2′ (cuadratura)", "M4 (con asistencia lineal)"),
+                 `Varianza $\\sigma_b^2$` = H[c("g0", "g1", "g2", "g2_agq", "g4")],
+                 ICC = ICC[c("g0", "g1", "g2", "g2_agq", "g4")], MOR = MOR[c("g0", "g1", "g2", "g2_agq", "g4")], check.names = FALSE)
+rownames(th) <- NULL
+knitr::kable(th, digits = 3, format.args = fmt, caption = "Tabla 5. Variación entre establecimientos.", escape = FALSE)
+```
+
+En el modelo nulo, `r pct(ICC[["g0"]], 0)` de la variación latente de la propensión a reprobar se debe al establecimiento. Al ajustar por las características de estudiantes y establecimientos la correlación intraclase baja a `r dec(ICC[["g2_agq"]])`, pero sigue siendo sustancial. El MOR del modelo final es `r dec(MOR[["g2_agq"]])`: si un estudiante cambiara de un establecimiento a otro elegido al azar, la mediana del cambio en sus odds de reprobar sería de esa magnitud, comparable con el efecto de la sobreedad (`r dec(fin$OR[fin$termino == "sobreedadSi"])`). Los coeficientes de Laplace y de cuadratura adaptativa son prácticamente idénticos (varianza `r dec(H[["g2"]], 3)` y `r dec(H[["g2_agq"]], 3)`), así que la aproximación de Laplace es adecuada con estos datos.
+
+El $R^2$ de Nakagawa es `r dec(r2$R2_marginal, 3)` (marginal, solo efectos fijos) y `r dec(r2$R2_conditional, 3)` (condicional, con efectos aleatorios): los efectos aleatorios explican una parte importante de la variación que las covariables disponibles no recogen.
+
+**Ignorar la agrupación.** Si se ajusta una regresión logística sin efectos aleatorios, los errores estándar de las variables medidas a nivel de establecimiento son mucho menores:
+
+```{r ee}
+g_ <- subset(co, modelo == "glm2"); m_ <- subset(co, modelo == "g2_agq")
+pick <- c("dependenciaPart_subvencionado", "dependenciaPart_pagado", "dependenciaAdm_delegada", "dependenciaSLEP", "modalidadTP_artistica", "sexoHombre")
+te <- data.frame(Término = nom_term[pick], `Error estándar GLM` = g_$ee_beta[match(pick, g_$termino)],
+                 `Error estándar GLMM` = m_$ee_beta[match(pick, m_$termino)], check.names = FALSE)
+te$Razón <- te$`Error estándar GLMM` / te$`Error estándar GLM`; rownames(te) <- NULL
+knitr::kable(te, digits = 3, format.args = fmt, caption = "Tabla 6. Error estándar del coeficiente (escala logit) con y sin efectos aleatorios.")
+```
+
+Con el GLM, los intervalos de las variables de establecimiento serían artificialmente estrechos: por ejemplo, la administración delegada parecería significativamente distinta de la municipal (p = `r pv(g_$p[g_$termino == "dependenciaAdm_delegada"])`), conclusión que desaparece al modelar la dependencia entre estudiantes del mismo establecimiento (p = `r pv(m_$p[m_$termino == "dependenciaAdm_delegada"])`). En cambio, para variables del estudiante como el sexo el error estándar cambia poco.
+
+## Comparación de métodos de estimación (modelo nulo)
+
+```{r metodos}
+tm <- data.frame(Método = met$metodo, `Intercepto $\\beta_0$` = met$beta0, `Varianza $\\sigma_b^2$` = met$varianza, check.names = FALSE)
+knitr::kable(tm, digits = 3, format.args = fmt, caption = "Tabla 7. Estimaciones del modelo nulo con tres métodos.", escape = FALSE)
+```
+
+Laplace y cuadratura adaptativa coinciden casi exactamente (con `r ent(N)` observaciones y grupos de tamaño mediano, la aproximación es muy buena), mientras que la cuasi-verosimilitud penalizada (PQL) entrega una varianza menor entre establecimientos (`r dec(met$varianza[met$metodo == "PQL"], 2)` frente a `r dec(met$varianza[met$metodo == "Laplace"], 2)`) y un intercepto distinto (`r dec(met$beta0[met$metodo == "PQL"], 2)` frente a `r dec(met$beta0[met$metodo == "Laplace"], 2)`). La sección 3.10 estudia este sesgo con simulación.
+
+## Diagnóstico del modelo
+
+**Residuos simulados (DHARMa).** Para respuestas binarias los residuos de Pearson o de devianza no son informativos; se usan residuos cuantílicos aleatorizados obtenidos por simulación del modelo ajustado, que bajo un modelo correcto son uniformes en (0, 1). Se simularon los efectos aleatorios de nuevo (`simulateREs = "unconditional"`). Con la opción por defecto de DHARMa, que condiciona en los efectos aleatorios estimados, los residuos agregados por establecimiento se desvían artificialmente de la uniformidad.
+
+```{r dharma, fig.cap="Figura 3. Residuos simulados del modelo final, agregados por establecimiento. Izquierda: gráfico cuantil-cuantil. Derecha: residuos frente a la predicción."}
+knitr::include_graphics(normalizePath("resultados/final_dharma_establecimiento.png"))
+```
+
+- A nivel de estudiante, los residuos no se apartan de la uniformidad (prueba de Kolmogorov-Smirnov: *p* = `r dec(sp("KS uniformidad (estudiante)"), 2)`).
+- Agregados por establecimiento, tampoco (*p* = `r dec(sp("KS uniformidad (establecimiento)"), 2)`); no hay valores atípicos (*p* = `r dec(sp("DHARMa atípicos (establecimiento)"), 2)`) y la prueba de dispersión no es significativa (*p* = `r dec(sp("DHARMa dispersión (establecimiento)"), 2)`).
+- La figura muestra los `r J` residuos por establecimiento; las curvas rojas de la derecha son indicativas con pocos puntos.
+- **Especificación.** Agregar las interacciones sexo × grado y sobreedad × grado da $p=$ `r pv(sp("LRT interacciones sexo:grado y sobreedad:grado"))` en la razón de verosimilitudes, pero el BIC sube `r dec(sp("Delta BIC interacciones", "estadistico"), 0)` puntos, por lo que no se incluyen.
+
+**Efectos aleatorios.** El supuesto de normalidad de los efectos aleatorios **no se cumple**: la prueba de Shapiro-Wilk sobre los efectos predichos da $W=$ `r dec(sp("Shapiro-Wilk", "estadistico"), 3)` y $p=$ `r pv(sp("Shapiro-Wilk"))`. En el gráfico cuantil-cuantil la cola izquierda se aplana: corresponde a los `r sum(tapply(datos$reprueba, datos$rbd, sum) == 0)` establecimientos sin reprobados, cuyas predicciones se contraen a valores parecidos.
+
+**Independencia de los efectos aleatorios y las covariables.** El efecto predicho de cada establecimiento no se relaciona con su proporción de hombres, de estudiantes TP, con su ruralidad, su tamaño ni su dependencia, pero sí con su proporción de estudiantes con sobreedad (correlación de Spearman `r dec(sp("Spearman b vs proporción sobre", "estadistico"), 2)`, $p$ `r pv(sp("Spearman b vs proporción sobre"))`), por lo que este supuesto tampoco se cumple del todo. Al agregar esa proporción como covariable del establecimiento (Mundlak, 1978), su razón de odds es `r dec(sp("Mundlak: OR por 10 pp de sobreedad", "estadistico"))` por cada 10 puntos porcentuales y el efecto individual de la sobreedad casi no cambia (`r dec(fin$OR[fin$termino == "sobreedadSi"])` frente a `r dec(sp("Mundlak: OR individual de sobreedad", "estadistico"))`). Se reporta como hallazgo y limitación; el modelo final no lo incluye.
+
+```{r ranef, fig.cap="Figura 4. Efectos aleatorios predichos por establecimiento (escala logit). Izquierda: normalidad. Derecha: efectos ordenados con intervalos del 95 %."}
+knitr::include_graphics(normalizePath("resultados/final_efectos_aleatorios.png"))
+```
+
+Con el modelo final, `r sp("intervalo sobre 0", "estadistico")` de los `r J` establecimientos tienen un intervalo del 95 % completamente sobre 0 (reprobación mayor a la esperada según sus covariables) y `r sp("intervalo bajo 0", "estadistico")` completamente bajo 0 (menor a la esperada). Estos efectos son predicciones y no constituyen una evaluación individual de los establecimientos.
+
+**Colinealidad y capacidad predictiva.** Los factores de inflación de la varianza no superan `r dec(sp("VIF máximo", "estadistico"), 2)` en ningún término del modelo final. El área bajo la curva ROC, calculada con los mismos datos del ajuste, es `r dec(a_fx, 3)` usando solo los efectos fijos y `r dec(a_re, 3)` al agregar el efecto del establecimiento; este último valor es optimista, porque se calcula con los mismos datos usados para estimar el modelo.
+
+## Análisis de sensibilidad: asistencia
+
+La asistencia anual es el predictor más fuerte, pero **forma parte de la regla de promoción** (como regla general se exige un 85 % de asistencia; Decreto 67 de 2018 del Ministerio de Educación). Por eso se la trata como un análisis de sensibilidad y no como parte del modelo final: la relación con la reprobación es en buena medida mecánica, y no una explicación independiente.
+
+```{r asistencia-forma, fig.height=4, fig.cap="Figura 5. Tasa de reprobación observada y ajustada por un modelo con asistencia lineal (M4), por tramo de asistencia. La relación no es lineal en la escala logit."}
+at <- read.csv("resultados/asistencia_tramos.csv")
+at$tramo <- factor(at$tramo, levels = at$tramo)
+atl <- rbind(data.frame(tramo = at$tramo, tasa = at$observado, tipo = "Observada"),
+             data.frame(tramo = at$tramo, tasa = at$ajustado, tipo = "Ajustada (M4, asistencia lineal)"))
+ggplot(atl, aes(tramo, tasa, colour = tipo, group = tipo)) + geom_line() + geom_point() +
+  scale_y_continuous(labels = function(x) paste0(100 * x, " %")) +
+  scale_colour_manual(values = c("Observada" = "black", "Ajustada (M4, asistencia lineal)" = "#c05621"), name = NULL) +
+  labs(x = "Asistencia anual (%)", y = "Tasa de reprobación") + theme_minimal(base_size = 11) + theme(legend.position = "bottom")
+```
+
+El modelo M4, con la asistencia como término lineal, ajusta mal los tramos extremos (Figura 5). Se reajustó el modelo final agregando la asistencia por tramos alineados con la regla del 85 % (menos de 70 %, 70–84 %, 85–94 % y 95–100 % como referencia), con el mismo intercepto aleatorio (modelo M5).
+
+```{r tabla-asistencia}
+e5 <- readRDS("resultados/modelos_extra.rds"); g5 <- e5$g5
+o5 <- read.csv("resultados/asistencia_or.csv"); v5 <- as.numeric(VarCorr(g5)$rbd[1, 1])
+sel <- c("asis_tramomenos_70", "asis_tramo70_84", "asis_tramo85_94", "sexoHombre", "sobreedadSi", "dependenciaPart_subvencionado", "dependenciaPart_pagado")
+etq <- c(asis_tramomenos_70 = "Asistencia menor a 70 % (vs 95–100 %)", asis_tramo70_84 = "Asistencia 70–84 % (vs 95–100 %)",
+         asis_tramo85_94 = "Asistencia 85–94 % (vs 95–100 %)", nom_term[c("sexoHombre", "sobreedadSi", "dependenciaPart_subvencionado", "dependenciaPart_pagado")])
+ta <- data.frame(Término = unname(etq[sel]),
+                 `OR M5 (con asistencia)` = o5$OR[match(sel, o5$termino)],
+                 `IC 95 %` = paste0(dec(o5$inf[match(sel, o5$termino)]), "–", dec(o5$sup[match(sel, o5$termino)])),
+                 `OR M2′ (sin asistencia)` = fin$OR[match(sel, fin$termino)], check.names = FALSE)
+ta[1:3, 4] <- NA
+rownames(ta) <- NULL
+knitr::kable(ta, digits = 2, format.args = fmt, caption = "Tabla 8. Efecto de incorporar la asistencia por tramos (M5) sobre algunos coeficientes.")
+```
+
+- **Gradiente de asistencia.** Frente a quienes asisten 95 % o más, los odds de reprobar son `r dec(o5$OR[o5$termino == "asis_tramo85_94"], 1)` veces mayores con 85–94 %, `r dec(o5$OR[o5$termino == "asis_tramo70_84"], 1)` con 70–84 % y `r dec(o5$OR[o5$termino == "asis_tramomenos_70"], 1)` con menos de 70 %. El AIC de M5 (`r ent(round(AIC(g5)))`) es muy inferior al de M2′ (`r ent(round(cmp$AIC[cmp$modelo == "g2"]))`) y al de M4 (`r ent(round(cmp$AIC[cmp$modelo == "g4"]))`).
+- **Cambios en los demás coeficientes.** Al controlar por asistencia, el efecto del sexo masculino aumenta (de `r dec(fin$OR[fin$termino == "sexoHombre"])` a `r dec(o5$OR[o5$termino == "sexoHombre"])`) y el de la sobreedad disminuye (de `r dec(fin$OR[fin$termino == "sobreedadSi"])` a `r dec(o5$OR[o5$termino == "sobreedadSi"])`): parte de la asociación de la sobreedad opera a través de una menor asistencia. La ventaja de los particulares subvencionados frente a los municipales deja de ser significativa (OR `r dec(o5$OR[o5$termino == "dependenciaPart_subvencionado"])`; IC `r dec(o5$inf[o5$termino == "dependenciaPart_subvencionado"])`–`r dec(o5$sup[o5$termino == "dependenciaPart_subvencionado"])`).
+- **Heterogeneidad.** La varianza entre establecimientos aumenta a `r dec(v5)` (ICC `r dec(v5 / (v5 + pi^2 / 3))`). En la regresión logística, al agregar un predictor fuerte los coeficientes y la varianza residual se desplazan juntos (los odds ratios no son colapsables), de modo que el ICC de M5 no es comparable directamente con el de M2′: responde a otra pregunta, la variación entre establecimientos con estudiantes de igual asistencia.
+
+La conclusión práctica es que los resultados de sexo, sobreedad y dependencia del modelo final deben leerse como asociaciones totales, que incluyen el camino a través de la asistencia, y que la asistencia por sí sola no es una explicación útil de la reprobación porque forma parte de la regla de promoción.
+
+## Simulación: recuperación de parámetros
+
+Para comparar los métodos con parámetros conocidos se simularon datos de un GLMM logístico con intercepto aleatorio:
+
+$$\operatorname{logit}(\pi_{ij})=\beta_0+\beta_1x_{ij}+b_i,\qquad \beta_0=-3{,}5,\ \beta_1=0{,}5,\ b_i\sim N(0,\sigma_b^2),\ \sigma_b^2=1,$$
+
+con $x_{ij}\sim\text{Bernoulli}(0{,}5)$ y $J=100$ grupos. Se consideraron dos escenarios, con 10 y con 100 individuos por grupo (100 y 50 réplicas, respectivamente; semilla 2026), y cuatro estimadores: un GLM que ignora la agrupación, PQL (`MASS::glmmPQL`), Laplace (`lme4::glmer`) y cuadratura adaptativa de 10 nodos. La prevalencia es baja (alrededor de un 5 %), parecida a la de los datos reales.
+
+```{r simulacion, fig.height=4.2, fig.cap="Figura 6. Estimaciones de la varianza del intercepto aleatorio en las réplicas simuladas (valor verdadero = 1). Una réplica de PQL con 100 estudiantes por grupo (varianza estimada mayor que 2 millones) queda fuera del gráfico."}
+sim <- read.csv("resultados/simulacion.csv")
+sim$metodo <- factor(sim$metodo, levels = c("GLM", "PQL", "Laplace", "AGQ10"), labels = c("GLM", "PQL", "Laplace", "Cuadratura (10)"))
+sim$escenario <- factor(sim$tam, levels = c(10, 100), labels = c("10 estudiantes por grupo", "100 estudiantes por grupo"))
+ggplot(subset(sim, metodo != "GLM"), aes(metodo, sigma2)) + geom_hline(yintercept = 1, linetype = 2, colour = "grey40") +
+  geom_boxplot(fill = "#bee3f8") + facet_wrap(~escenario) + coord_cartesian(ylim = c(0, 3.2)) +
+  labs(x = NULL, y = expression(hat(sigma)[b]^2)) + theme_minimal(base_size = 11)
+```
+
+```{r tabla-sim}
+res <- do.call(rbind, lapply(split(sim, list(sim$tam, sim$metodo), drop = TRUE), function(d) data.frame(
+  `Estudiantes por grupo` = d$tam[1], Método = as.character(d$metodo[1]), Réplicas = nrow(d),
+  `Media de $\\hat\\beta_0$` = mean(d$beta0), `Media de $\\hat\\beta_1$` = mean(d$beta1),
+  `Mediana de $\\hat\\sigma_b^2$` = if (all(is.na(d$sigma2))) NA_real_ else median(d$sigma2),
+  `Rango intercuartílico de $\\hat\\sigma_b^2$` = if (all(is.na(d$sigma2))) NA_real_ else IQR(d$sigma2), check.names = FALSE)))
+rownames(res) <- NULL
+knitr::kable(res, digits = 3, format.args = fmt, escape = FALSE, caption = "Tabla 9. Resultados de la simulación (valores verdaderos: $\\beta_0=-3{,}5$, $\\beta_1=0{,}5$, $\\sigma_b^2=1$). Para la varianza se usa la mediana porque una réplica de PQL es extrema.")
+lab <- function(mt) ifelse(mt == "AGQ10", "Cuadratura (10)", mt)
+sm <- function(t, mt, v = "sigma2") median(sim[[v]][sim$tam == t & sim$metodo == lab(mt)], na.rm = TRUE)
+mn <- function(t, mt, v) mean(sim[[v]][sim$tam == t & sim$metodo == lab(mt)], na.rm = TRUE)
+```
+
+- **GLM que ignora la agrupación.** No estima el mismo parámetro: el intercepto y la pendiente salen atenuados (medias de `r dec(mn(10, "GLM", "beta0"))` y `r dec(mn(10, "GLM", "beta1"))` con 10 estudiantes por grupo, frente a los valores condicionales $-3{,}5$ y $0{,}5$). Estima un efecto marginal, más débil que el condicional, y no entrega la varianza entre grupos.
+- **Cuadratura adaptativa.** Es la más cercana al valor verdadero de la varianza en ambos escenarios (medianas de `r dec(sm(10, "AGQ10"))` y `r dec(sm(100, "AGQ10"))`).
+- **Laplace.** Funciona bien con grupos de 100 estudiantes (mediana `r dec(sm(100, "Laplace"))`), pero con grupos de 10 y respuesta rara sobrestima algo la varianza (mediana `r dec(sm(10, "Laplace"))`).
+- **PQL.** Es el método menos fiable. Con grupos pequeños sobrestima mucho la varianza (mediana `r dec(sm(10, "PQL"))`); con grupos grandes la subestima (mediana `r dec(sm(100, "PQL"))`) y sesga el intercepto (media `r dec(mn(100, "PQL", "beta0"))` frente a $-3{,}5$). Además, en una réplica produjo una varianza estimada mayor que 2 millones. El sentido del sesgo depende del escenario, de modo que no puede corregirse de manera simple. En los datos reales, la PQL dio una varianza menor que Laplace y la cuadratura (Tabla 7), en la línea del escenario de grupos grandes.
+
+El estudio es acotado (un solo mecanismo de generación y pocas réplicas), de modo que sirve para ilustrar el comportamiento de los métodos y no para establecer reglas generales. Con un único intercepto aleatorio, la cuadratura adaptativa es una buena opción por defecto.
+
+# Conclusiones
+
+1. **El GLMM es la herramienta adecuada** para respuestas binarias con estructura jerárquica: modela la dependencia entre estudiantes del mismo establecimiento y permite cuantificar la heterogeneidad entre establecimientos, algo que una regresión logística común no entrega.
+2. **Hay variación sustantiva entre establecimientos.** En la enseñanza media del Maule en 2025, el establecimiento explica `r pct(ICC[["g0"]], 0)` de la variación latente en el modelo nulo y `r pct(ICC[["g2_agq"]], 0)` después de ajustar por las covariables (MOR = `r dec(MOR[["g2_agq"]])`).
+3. **Factores asociados.** Se asocian con mayores odds de reprobar el sexo masculino, la sobreedad y la modalidad técnico-profesional o artística; con menores odds, los grados superiores, con 4° medio como el más bajo, y los establecimientos particulares. La ruralidad no aportó y se excluyó del modelo final; el enlace logit fue el de mejor ajuste.
+4. **La agrupación importa para la inferencia.** Ignorarla subestima los errores estándar de las variables de establecimiento y puede llevar a conclusiones erróneas sobre la dependencia administrativa.
+5. **Métodos de estimación.** Laplace y la cuadratura adaptativa coinciden en estos datos; la PQL es el método menos fiable: en los datos reales entrega una varianza entre establecimientos menor, y en la simulación su sesgo cambia de sentido según el tamaño de los grupos.
+6. **La asistencia es un caso especial.** Por formar parte de la regla de promoción, debe tratarse como análisis de sensibilidad. Incorporarla mejora mucho el ajuste, pero modifica las demás asociaciones.
+
+**Limitaciones y trabajo futuro.** Los datos son de un solo año y no incluyen variables socioeconómicas, por lo que las diferencias entre establecimientos pueden reflejar en parte el perfil del alumnado; los resultados describen asociaciones y no efectos causales. Una extensión natural es un modelo de tres niveles (estudiantes, establecimientos y comunas), incorporar varios años con efectos aleatorios y covariables socioeconómicas, y comparar con un enfoque marginal (GEE) o bayesiano. Además, el efecto de cada establecimiento se relaciona con su proporción de estudiantes con sobreedad y la normalidad de los efectos aleatorios no se cumple; incorporar efectos contextuales es otra extensión natural. Por último, la dependencia entre compañeros de un mismo curso no se modeló: la base permite identificar el curso (establecimiento, grado, letra y jornada), de modo que un modelo con el curso como nivel adicional queda como trabajo futuro.
+
+# Referencias {-}
+
+- Agresti, A. (2013). *Categorical Data Analysis* (3.ª ed.). Wiley.
+- Bates, D., Mächler, M., Bolker, B. y Walker, S. (2015). Fitting linear mixed-effects models using lme4. *Journal of Statistical Software*, 67(1), 1–48.
+- Bolker, B. M., Brooks, M. E., Clark, C. J., Geange, S. W., Poulsen, J. R., Stevens, M. H. H. y White, J.-S. S. (2009). Generalized linear mixed models: a practical guide for ecology and evolution. *Trends in Ecology & Evolution*, 24(3), 127–135.
+- Breslow, N. E. y Clayton, D. G. (1993). Approximate inference in generalized linear mixed models. *Journal of the American Statistical Association*, 88(421), 9–25.
+- Centro de Estudios del Ministerio de Educación de Chile (2026). *Rendimiento por estudiante 2025. Bases públicas con MRUN* y *Esquema de registro*. Datos Abiertos Mineduc, https://datosabiertos.mineduc.cl/rendimiento-por-estudiante-2/ (descarga: 1 de diciembre de 2026).
+- Hartig, F. (2026). *DHARMa: Residual Diagnostics for Hierarchical (Multi-Level/Mixed) Regression Models* (versión 0.5.1). Paquete de R. https://CRAN.R-project.org/package=DHARMa
+- Larsen, K. y Merlo, J. (2005). Appropriate assessment of neighborhood effects on individual health: integrating random and fixed effects in multilevel logistic regression. *American Journal of Epidemiology*, 161(1), 81–88.
+- Lüdecke, D., Ben-Shachar, M. S., Patil, I., Waggoner, P. y Makowski, D. (2021). performance: an R package for assessment, comparison and testing of statistical models. *Journal of Open Source Software*, 6(60), 3139.
+- McCulloch, C. E., Searle, S. R. y Neuhaus, J. M. (2008). *Generalized, Linear, and Mixed Models* (2.ª ed.). Wiley.
+- Merlo, J., Chaix, B., Ohlsson, H., Beckman, A., Johnell, K., Hjerpe, P., Råstam, L. y Larsen, K. (2006). A brief conceptual tutorial of multilevel analysis in social epidemiology: using measures of clustering in multilevel logistic regression to investigate contextual phenomena. *Journal of Epidemiology & Community Health*, 60(4), 290–297.
+- Ministerio de Educación de Chile (2018). *Decreto 67: aprueba normas mínimas nacionales sobre evaluación, calificación y promoción*.
+- Mundlak, Y. (1978). On the pooling of time series and cross section data. *Econometrica*, 46(1), 69–85.
+- Nakagawa, S. y Schielzeth, H. (2013). A general and simple method for obtaining R² from generalized linear mixed-effects models. *Methods in Ecology and Evolution*, 4(2), 133–142.
+- R Core Team (2026). *R: A Language and Environment for Statistical Computing*. R Foundation for Statistical Computing, Viena.
+- Robin, X., Turck, N., Hainard, A., Tiberti, N., Lisacek, F., Sanchez, J.-C. y Müller, M. (2011). pROC: an open-source package for R and S+ to analyze and compare ROC curves. *BMC Bioinformatics*, 12, 77.
+- Self, S. G. y Liang, K.-Y. (1987). Asymptotic properties of maximum likelihood estimators and likelihood ratio tests under nonstandard conditions. *Journal of the American Statistical Association*, 82(398), 605–610.
+- Zeger, S. L., Liang, K.-Y. y Albert, P. S. (1988). Models for longitudinal data: a generalized estimating equation approach. *Biometrics*, 44(4), 1049–1060.
+
+# Anexos {-}
+
+## Anexo A. Herramientas y uso de inteligencia artificial {-}
+
+- Software. R, versión `r paste(R.version$major, R.version$minor, sep = ".")`. Paquetes principales: `lme4` (ajuste de GLMM con `glmer`), `MASS` y `nlme` (PQL con `glmmPQL`), `DHARMa` (residuos simulados), `performance` ($R^2$ de Nakagawa y colinealidad), `pROC` (curvas ROC), `ggplot2` (gráficos), `knitr` y `rmarkdown` (informe). Las versiones están en el Anexo C.
+- Implementación. No se programó ningún estimador desde cero: todos los modelos se ajustaron con funciones de los paquetes anteriores. Los programas de preparación de datos, ajuste, diagnóstico, simulación y generación del informe se escribieron en R con ayuda de inteligencia artificial a partir de las instrucciones de los autores.
+- Resultados. Todas las cifras, tablas y gráficos provienen de la ejecución de los códigos del Anexo B sobre la base de datos del Mineduc. Los valores del diagnóstico (DHARMa, normalidad, independencia, interacciones, colinealidad y efectos por establecimiento) se leen del archivo `resultados/final_supuestos.csv`, que genera el script `08_modelo_final.R`.
+
+## Anexo B. Códigos {-}
+
+El orden de ejecución, desde la carpeta raíz del proyecto, es: `01_preparar_datos.R`, `02_modelos.R`, `03_diagnostico.R`, `04_asistencia_validacion.R`, `05_simulacion.R`, `08_modelo_final.R` (comparación de enlaces y supuestos del modelo final) y `06_generar_informe.R`; `07_generar_presentacion.R` genera la presentación. El script `00_revision_datos.R` filtra la base nacional (604 MB) para obtener el archivo de la Región del Maule. El script `04_asistencia_validacion.R` incluye además una validación fuera de muestra exploratoria que no se reporta en el informe. Las tablas y figuras del informe se construyen en los bloques de código del archivo `Informe_GLMM.Rmd`, y las de la presentación en `Presentacion_GLMM.Rmd`; ambos se incluyen al final.
+
+```{r codigos, results='asis'}
+for (f in c("R/00_revision_datos.R", "R/01_preparar_datos.R", "R/02_modelos.R", "R/03_diagnostico.R",
+            "R/04_asistencia_validacion.R", "R/05_simulacion.R", "R/08_modelo_final.R", "R/06_generar_informe.R", "R/07_generar_presentacion.R")) {
+  cat("\n\n### ", basename(f), " {-}\n\n```r\n", paste(readLines(f, encoding = "UTF-8"), collapse = "\n"), "\n```\n\n", sep = "")
+}
+# El .Rmd contiene bloques con ``` en su interior, por eso se encierra con cuatro comillas invertidas
+cat("\n\n### Informe_GLMM.Rmd {-}\n\n````markdown\n", paste(readLines("informe/Informe_GLMM.Rmd", encoding = "UTF-8"), collapse = "\n"), "\n````\n\n", sep = "")
+cat("\n\n### Presentacion_GLMM.Rmd {-}\n\n````markdown\n", paste(readLines("presentacion/Presentacion_GLMM.Rmd", encoding = "UTF-8"), collapse = "\n"), "\n````\n\n", sep = "")
+```
+
+## Anexo C. Versiones de los paquetes {-}
+
+```{r versiones}
+pk <- c("lme4", "MASS", "nlme", "DHARMa", "performance", "pROC", "ggplot2", "knitr", "rmarkdown")
+knitr::kable(data.frame(Paquete = pk, Versión = vapply(pk, function(x) as.character(packageVersion(x)), "")), row.names = FALSE)
+```
+
